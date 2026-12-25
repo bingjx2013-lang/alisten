@@ -551,3 +551,33 @@ func TestNoRecommendation(t *testing.T) {
 		t.Errorf("接口出错时的推荐列表 = %v, %v，期望为空", list, err)
 	}
 }
+
+func TestRegisteredAdditionalSource(t *testing.T) {
+	f := newFixture(t, history{})
+	extra := porttest.NewSource(track.Kugou)
+	want := song(track.Kugou, "45f763d7beb1fd000af890eb6c70b9a2", "晴天")
+	f.add(extra, want)
+	f.svc.RegisterSource(track.Kugou, extra)
+
+	got, total, err := f.svc.SearchTracks(t.Context(), f.persistent, track.Kugou, "晴天", 1, 10)
+	if err != nil || total != 1 || !reflect.DeepEqual(got, []port.Song{want}) {
+		t.Fatalf("附加来源搜索 = %#v, %d, %v", got, total, err)
+	}
+	meta, err := f.svc.TrackMeta(t.Context(), want.Track)
+	if err != nil || meta != want.Meta {
+		t.Fatalf("附加来源元数据 = %#v, %v", meta, err)
+	}
+}
+
+func TestResolveSodaShareLink(t *testing.T) {
+	f := newFixture(t, history{})
+	extra := porttest.NewSource(track.Soda)
+	want := song(track.Soda, "123456789", "测试歌曲")
+	f.add(extra, want)
+	f.svc.RegisterSource(track.Soda, extra)
+
+	gotTrack, gotMeta, err := f.svc.ResolveLink(t.Context(), track.SodaPageURL(want.Track.ID))
+	if err != nil || gotTrack != want.Track || gotMeta != want.Meta {
+		t.Fatalf("汽水分享链接 = %#v, %#v, %v", gotTrack, gotMeta, err)
+	}
+}

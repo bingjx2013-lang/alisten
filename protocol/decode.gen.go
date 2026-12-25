@@ -1283,10 +1283,10 @@ func decodeSource(raw json.RawMessage, path string) (Source, error) {
 		return "", err
 	}
 	switch v := Source(s); v {
-	case SourceNetEase, SourceQQ, SourceBilibili, SourceLink:
+	case SourceNetEase, SourceQQ, SourceBilibili, SourceLink, SourceKugou, SourceSoda:
 		return v, nil
 	}
-	return "", invalid(path, "取值应为 netease、qq、bilibili、link 之一")
+	return "", invalid(path, "取值应为 netease、qq、bilibili、link、kugou、soda 之一")
 }
 
 func decodeStartGitHubLoginRequest(raw json.RawMessage, path string) (StartGitHubLoginRequest, error) {

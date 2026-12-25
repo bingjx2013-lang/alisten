@@ -52,7 +52,7 @@
     },
     "Source": {
       "type": "string",
-      "enum": ["netease", "qq", "bilibili", "link"]
+      "enum": ["netease", "qq", "bilibili", "link", "kugou", "soda"]
     },
     "PlayMode": {
       "type": "string",

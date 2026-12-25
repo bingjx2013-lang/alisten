@@ -44,6 +44,8 @@ type sources struct {
 	netease       port.NetEaseSource
 	qq            port.PlaylistSource
 	bilibili      port.BilibiliSource
+	kugou         port.Source
+	soda          port.Source
 	bilibiliLinks port.BilibiliLinks
 	playback      map[track.Source]port.PlayURLs
 	neteaseLogin  port.QRLoginSource
@@ -64,7 +66,7 @@ func newPublic(cfg serveConfig, pool *pgxpool.Pool, rdb *goredis.Client, instanc
 	store := postgres.New(pool)
 	objects := traceObjects(storage.New(cfg.storage), tracer)
 	logger := base.With("component", "prepare")
-	runner := prepare.NewRunner(map[track.Source]port.Source{track.NetEase: src.netease, track.QQ: src.qq}, store, logger)
+	runner := prepare.NewRunner(map[track.Source]port.Source{track.NetEase: src.netease, track.QQ: src.qq, track.Kugou: src.kugou, track.Soda: src.soda}, store, logger)
 	guests := identity.NewGuestCleanup(store, base.With("component", "cleanup"))
 	jobs, err := worker.NewClient(pool, runner.Run, guests.Run, src.qqRefresh, insertsInTraces{tracer}, logger)
 	if err != nil {
@@ -73,6 +75,8 @@ func newPublic(cfg serveConfig, pool *pgxpool.Pool, rdb *goredis.Client, instanc
 	preparer := prepare.New(media.NewTracks(store, objects), queue.New(jobs), logger)
 	quota := redis.NewQuota(rdb)
 	music := catalog.New(src.netease, src.qq, src.bilibili, src.bilibiliLinks, store, store, store, quota, base.With("component", "catalog"))
+	music.RegisterSource(track.Kugou, src.kugou)
+	music.RegisterSource(track.Soda, src.soda)
 	leases := redis.NewLeases(rdb, instance)
 	cluster := realtime.Cluster{
 		Instance: instance,

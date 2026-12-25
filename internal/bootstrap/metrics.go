@@ -22,7 +22,7 @@ func newSourceMetrics(reg prometheus.Registerer) sourceMetrics {
 	m := sourceMetrics{
 		sourceRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "alisten_source_requests_total",
-			Help: "对音乐平台的请求，source 为 netease、qq 或 bilibili，result 为 ok 或 error。命中进程内缓存的不算。",
+			Help: "对音乐平台的请求，source 为 netease、qq、bilibili、kugou 或 soda，result 为 ok 或 error。命中进程内缓存的不算。",
 		}, []string{"source", "op", "result"}),
 		sourceDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name: "alisten_source_request_duration_seconds",
