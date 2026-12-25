@@ -2,6 +2,7 @@ package kugou
 
 import (
 	"encoding/json"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -77,5 +78,26 @@ func TestSearchSongSearchV2Payload(t *testing.T) {
 	got := toSong(response.Data.Lists[0])
 	if got.Track.ID != encodeID("abc123", "100") || got.Meta.Title != "晴天" || got.Meta.Artist != "周杰伦" {
 		t.Fatalf("unexpected mapped song: %#v", got)
+	}
+}
+
+func TestAllowedAudioURLRequiresHTTPSAndKugouHost(t *testing.T) {
+	cases := []struct {
+		raw string
+		want bool
+	}{
+		{"https://fs.kugou.com/audio.mp3", true},
+		{"https://kugou.com/audio.mp3", true},
+		{"http://fs.kugou.com/audio.mp3", false},
+		{"https://kugou.com.attacker.example/audio.mp3", false},
+		{"https://attacker.example/kugou.com/audio.mp3", false},
+		{"https://user@fs.kugou.com/audio.mp3", false},
+	}
+	for _, tt := range cases {
+		u, err := url.Parse(tt.raw)
+		if err != nil { t.Fatal(err) }
+		if got := allowedAudioURL(u); got != tt.want {
+			t.Errorf("allowedAudioURL(%q) = %v, want %v", tt.raw, got, tt.want)
+		}
 	}
 }
