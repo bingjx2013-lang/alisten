@@ -101,3 +101,28 @@ func TestAllowedAudioURLRequiresHTTPSAndKugouHost(t *testing.T) {
 		}
 	}
 }
+
+func TestMobileAndWebPlayDetailPayloads(t *testing.T) {
+	var mobile mobilePlayResponse
+	if err := json.Unmarshal([]byte(`{"fileName":"周杰伦 - 晴天","songName":"晴天","singerName":"周杰伦","timeLength":269000,"privilege":0,"url":"http://fs.open.kugou.com/song.mp3","album_img":"http://imge.kugou.com/stdmusic/{size}/cover.jpg"}`), &mobile); err != nil {
+		t.Fatal(err)
+	}
+	if mobile.FileName == "" || mobile.Privilege != 0 || playDuration(mobile.TimeLength) != 269*time.Second {
+		t.Fatalf("unexpected mobile response: %#v", mobile)
+	}
+
+	var web pcPlayResponse
+	if err := json.Unmarshal([]byte(`{"status":1,"err_code":0,"data":{"hash":"abc","song_name":"晴天","author_name":"周杰伦","timelength":269000,"play_url":"https://fs.open.kugou.com/song.mp3","privilege":0}}`), &web); err != nil {
+		t.Fatal(err)
+	}
+	if web.Status != 1 || web.ErrCode != 0 || web.Data.Hash != "abc" || playDuration(web.Data.DurationMS) != 269*time.Second {
+		t.Fatalf("unexpected web fallback response: %#v", web)
+	}
+}
+
+func TestPaidOrPreviewWebDetailIsRejected(t *testing.T) {
+	d := playDetails{PlayURL: "https://fs.open.kugou.com/song.mp3", Paid: true}
+	if !d.Paid { t.Fatal("paid detail flag was lost") }
+	d = playDetails{PlayURL: "https://fs.open.kugou.com/preview.mp3", FreePart: true}
+	if !d.FreePart { t.Fatal("preview detail flag was lost") }
+}

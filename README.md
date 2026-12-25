@@ -121,4 +121,4 @@ serve 和 worker 使用 `Recreate` 策略更新，暂不支持滚动发布。
 
 ## Android 客户端（开发中）
 
-Android 原生客户端位于 `android/`，使用 Kotlin、Jetpack Compose 和 Media3。当前首期功能包含 HTTPS 服务地址配置、游客/账号登录、房间列表、创建临时房间、加入房间、酷狗歌曲搜索、点歌、房间状态刷新与播放。成员令牌使用 AndroidX 加密偏好存储。Android Debug APK 由 GitHub Actions 的 Android 工作流构建并作为 Artifact 提供；该客户端目前仍在开发阶段，尚不替代 Web 管理后台。
+Android 原生客户端位于 `android/`，使用 Kotlin、Jetpack Compose 和 Media3。当前首期功能包含 HTTPS 服务地址配置、游客登录、账号注册/登录、房间列表、创建临时房间、加入房间、酷狗歌曲搜索、点歌、房间状态自动刷新与播放。成员令牌和设备登录凭证使用 AndroidX 加密偏好存储；Media3 MediaSessionService 支持后台播放及系统锁屏/通知栏媒体控制。Android Debug APK 由 GitHub Actions 的 Android 工作流构建并作为 Artifact 提供；该客户端目前仍在开发阶段，尚不替代 Web 管理后台。

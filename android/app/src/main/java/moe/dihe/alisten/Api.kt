@@ -50,6 +50,10 @@ class AlistenApi(base: String) {
     }
 
     fun createGuest(): String = call("/api/members", "POST").getString("memberToken")
+    fun register(memberToken: String, username: String, password: String) {
+        val body = JSONObject().put("username", username).put("password", password)
+        call("/api/account", "POST", body, memberToken)
+    }
     fun login(token: String, username: String, password: String, device: String? = null): Pair<String, String> {
         val body = JSONObject().put("username", username).put("password", password)
         if (!device.isNullOrBlank()) body.put("device", device)
@@ -95,6 +99,18 @@ class AlistenApi(base: String) {
         val body = JSONObject().put("track", JSONObject().put("source", song.source).put("id", song.id))
         call("/api/room/queue", "POST", body, ticket)
     }
+    private fun resolveMediaURL(raw: String?): String? {
+        val value = raw?.trim().orEmpty()
+        if (value.isBlank()) return null
+        val absolute = if (value.startsWith("https://")) value
+            else if (value.startsWith("/")) baseUrl + value
+            else if (value.startsWith("http://")) throw IOException("服务器返回了不安全的 HTTP 播放地址")
+            else "$baseUrl/$value"
+        val parsed = absolute.toHttpUrl()
+        require(parsed.isHttps) { "播放地址必须使用 HTTPS" }
+        return parsed.toString()
+    }
+
     fun roomState(ticket: String): RoomState {
         val room = call("/api/room", token = ticket).getJSONObject("room")
         val playing = room.optJSONObject("nowPlaying")
@@ -110,7 +126,7 @@ class AlistenApi(base: String) {
             val m = entry.getJSONObject("meta")
             QueueItem(entry.optString("id"), m.optString("title"), m.optString("artist"), entry.getJSONObject("track").optString("source"))
         }
-        return RoomState(room.getJSONObject("room").optString("name"), now, playing?.optString("mediaUrl"), waiting)
+        return RoomState(room.getJSONObject("room").optString("name"), now, resolveMediaURL(playing?.optString("mediaUrl")), waiting)
     }
     private fun errorMessage(text: String, code: Int): String =
         runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull()

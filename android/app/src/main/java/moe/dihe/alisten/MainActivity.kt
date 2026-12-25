@@ -1,6 +1,8 @@
 package moe.dihe.alisten
 
 import android.os.Bundle
+import android.content.ComponentName
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -14,7 +16,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.MediaMetadata
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import java.util.concurrent.Executor
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -22,12 +28,18 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: SessionStore
-    private var player: ExoPlayer? = null
+    private var controller: MediaController? = null
+    private var controllerFuture: ListenableFuture<MediaController>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = SessionStore(this)
-        player = ExoPlayer.Builder(this).build()
+        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        val future = MediaController.Builder(this, token).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            runCatching { controller = future.get() }
+        }, Executor { it.run() })
         setContent { MaterialTheme(colorScheme = darkColorScheme()) {
             AlistenApp(
                 initialToken = store.getToken(),
@@ -37,11 +49,26 @@ class MainActivity : ComponentActivity() {
                 onSaveDevice = store::saveDevice,
                 onSaveServer = store::saveServer,
                 onClearToken = store::clear,
-                onPlay = { url -> player?.setMediaItem(MediaItem.fromUri(url)); player?.prepare(); player?.play() }
+                onPlay = { url, song ->
+                    val metadata = MediaMetadata.Builder()
+                        .setTitle(song.title)
+                        .setArtist(song.artist)
+                        .apply { song.cover.takeIf { it.startsWith("https://") }?.let { setArtworkUri(Uri.parse(it)) } }
+                        .build()
+                    val item = MediaItem.Builder().setUri(url).setMediaMetadata(metadata).build()
+                    controller?.setMediaItem(item)
+                    controller?.prepare()
+                    controller?.play()
+                }
             )
         } }
     }
-    override fun onDestroy() { player?.release(); player = null; super.onDestroy() }
+    override fun onDestroy() {
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controller = null
+        controllerFuture = null
+        super.onDestroy()
+    }
 }
 
 @Composable
@@ -54,7 +81,7 @@ private fun AlistenApp(
     onSaveDevice: (String) -> Unit,
     onSaveServer: (String) -> Unit,
     onClearToken: () -> Unit,
-    onPlay: (String) -> Unit
+    onPlay: (String, SongItem) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var server by remember { mutableStateOf(initialServer.orEmpty()) }
@@ -65,6 +92,7 @@ private fun AlistenApp(
     var roomName by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var registerMode by remember { mutableStateOf(false) }
     var keyword by remember { mutableStateOf("") }
     var newRoomName by remember { mutableStateOf("") }
     var rooms by remember { mutableStateOf(emptyList<RoomItem>()) }
@@ -98,8 +126,8 @@ private fun AlistenApp(
             if (ticket.isBlank()) {
                 Text("连接服务器", style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(server, { server = it }, label = { Text("服务器 HTTPS 地址") }, placeholder = { Text("https://your-alisten-domain") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(username, { username = it }, label = { Text("用户名（已有账号可填）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(password, { password = it }, label = { Text("密码（可留空使用游客）") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
+                OutlinedTextField(username, { username = it }, label = { Text("用户名") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(password, { password = it }, label = { Text(if (registerMode) "设置密码（8–128 位）" else "密码（可留空使用游客）") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
                 Button(enabled = !busy, onClick = {
                     busy = true; error = ""
                     val serverValue = server
@@ -110,7 +138,13 @@ private fun AlistenApp(
                             val client = withContext(Dispatchers.IO) { AlistenApi(serverValue) }
                             val hasCredentials = userValue.isNotBlank() && passValue.isNotBlank()
                             val member = if (hasCredentials || token.isBlank()) withContext(Dispatchers.IO) { client.createGuest() } else token
-                            if (hasCredentials) {
+                            if (hasCredentials && registerMode) {
+                                require(passValue.length in 8..128) { "密码长度必须为 8–128 位" }
+                                withContext(Dispatchers.IO) { client.register(member, userValue, passValue) }
+                                token = member
+                                onSaveToken(member)
+                                registerMode = false
+                            } else if (hasCredentials) {
                                 val login = withContext(Dispatchers.IO) { client.login(member, userValue, passValue, device.takeIf { it.isNotBlank() }) }
                                 token = login.first; device = login.second
                                 onSaveToken(login.first); onSaveDevice(login.second)
@@ -123,7 +157,10 @@ private fun AlistenApp(
                         } catch (e: Exception) { error = e.message ?: "连接失败" }
                         finally { busy = false }
                     }
-                }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "连接中…" else "连接并进入") }
+                }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "连接中…" else if (registerMode) "创建账号" else "登录 / 游客进入") }
+                TextButton(enabled = !busy, onClick = { registerMode = !registerMode }) {
+                    Text(if (registerMode) "已有账号？切换登录" else "没有账号？创建账号")
+                }
                 if (rooms.isNotEmpty()) {
                     Text("选择房间", style = MaterialTheme.typography.titleMedium)
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,7 +215,7 @@ private fun AlistenApp(
                         Text("正在播放", style = MaterialTheme.typography.labelMedium)
                         Text(song.title, fontWeight = FontWeight.Bold)
                         Text(song.artist)
-                        state?.mediaUrl?.let { url -> TextButton(onClick = { onPlay(url) }) { Text("播放") } }
+                        state?.mediaUrl?.let { url -> TextButton(onClick = { onPlay(url, song) }) { Text("播放") } }
                     } }
                 }
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {

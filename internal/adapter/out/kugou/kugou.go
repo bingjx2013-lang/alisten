@@ -18,6 +18,7 @@ const (
 	searchAPI = "https://songsearch.kugou.com/song_search_v2"
 	cdnAPI = "https://mobilecdn.kugou.com/api/v3"
 	playAPI = "https://m.kugou.com/app/i/getSongInfo.php"
+	pcPlayAPI = "https://wwwapi.kugou.com/yy/index.php"
 	lyricSearchAPI = "https://krcs.kugou.com/search"
 	lyricDownloadAPI = "https://lyrics.kugou.com/download"
 	maxSearchResults = 600
@@ -63,15 +64,54 @@ type searchSong struct {
 	ImageLower string `json:"img"`
 }
 
-type playResponse struct {
+type mobilePlayResponse struct {
 	FileName string `json:"fileName"`
+	SongName string `json:"songName"`
+	SingerName string `json:"singerName"`
+	AlbumName string `json:"album_name"`
+	AlbumNameCamel string `json:"albumName"`
 	TimeLength int64 `json:"timeLength"`
 	PayType int64 `json:"pay_type"`
+	Privilege int64 `json:"privilege"`
 	URL string `json:"url"`
 	BitRate int64 `json:"bitRate"`
 	FileSize int64 `json:"fileSize"`
-	AlbumName string `json:"album_name"`
 	AlbumImage string `json:"album_img"`
+	ImageURL string `json:"imgUrl"`
+	Status int `json:"status"`
+	ErrCode int `json:"errcode"`
+}
+
+type pcPlayResponse struct {
+	Status int `json:"status"`
+	ErrCode int `json:"err_code"`
+	Data struct {
+		Hash string `json:"hash"`
+		SongName string `json:"song_name"`
+		AudioName string `json:"audio_name"`
+		Author string `json:"author_name"`
+		Album string `json:"album_name"`
+		Image string `json:"img"`
+		DurationMS int64 `json:"timelength"`
+		Lyric string `json:"lyrics"`
+		PlayURL string `json:"play_url"`
+		BackupURL string `json:"play_backup_url"`
+		Privilege int64 `json:"privilege"`
+		FreePart int64 `json:"is_free_part"`
+	} `json:"data"`
+}
+
+type playDetails struct {
+	Title string
+	Artist string
+	Album string
+	Image string
+	Duration time.Duration
+	Lyric string
+	PlayURL string
+	BackupURL string
+	Paid bool
+	FreePart bool
 }
 
 type playlistResponse struct {
@@ -164,8 +204,25 @@ func songCover(item searchSong) string {
 }
 
 func normalizeImage(raw string) string {
-	raw = strings.ReplaceAll(strings.TrimSpace(raw), "{size}", "240")
-	return strings.Replace(raw, "http://", "https://", 1)
+	raw = strings.ReplaceAll(strings.TrimSpace(raw), "{size}", "400")
+	raw = strings.Replace(raw, "http://", "https://", 1)
+	if strings.HasPrefix(raw, "//") { raw = "https:" + raw }
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil { return "" }
+	host := strings.ToLower(u.Hostname())
+	if host != "kugou.com" && !strings.HasSuffix(host, ".kugou.com") { return "" }
+	return u.String()
+}
+
+func secureAudioURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") { return "" }
+	host := strings.ToLower(u.Hostname())
+	if host != "kugou.com" && !strings.HasSuffix(host, ".kugou.com") { return "" }
+	if port := u.Port(); port != "" && port != "80" && port != "443" { return "" }
+	u.Scheme = "https"
+	if u.Port() == "80" { u.Host = u.Hostname() }
+	return u.String()
 }
 
 func splitFilename(value string) (artist, title string) {
@@ -302,7 +359,7 @@ func (c *Client) PlaylistTracks(ctx context.Context, playlistID string) ([]port.
 			return nil, fmt.Errorf("酷狗歌单第 %d 页读取失败：%w", page, err)
 		}
 		for _, item := range response.Data.Info {
-			if item.Hash != "" || item.HashLower != "" {
+			if isFree(item) {
 				result = append(result, toSong(item))
 			}
 		}
@@ -315,48 +372,117 @@ func (c *Client) PlaylistTracks(ctx context.Context, playlistID string) ([]port.
 	return result, nil
 }
 
-func (c *Client) playDetails(ctx context.Context, id string) (playResponse, error) {
-	hash, _, err := decodeID(id)
-	if err != nil { return playResponse{}, err }
-	return cached(c, "play:"+hash, func() (playResponse, error) {
+func playDuration(value int64) time.Duration {
+	if value <= 0 { return 0 }
+	// 现代移动端接口返回毫秒；兼容旧版接口返回秒的情况。
+	if value >= 10_000 { return time.Duration(value) * time.Millisecond }
+	return time.Duration(value) * time.Second
+}
+
+func (c *Client) playDetails(ctx context.Context, id string) (playDetails, error) {
+	hash, albumID, err := decodeID(id)
+	if err != nil { return playDetails{}, err }
+	return cached(c, "play:"+hash+":"+albumID, func() (playDetails, error) {
 		query := url.Values{"cmd": {"playInfo"}, "hash": {hash}}
-		var response playResponse
-		if err := c.get(ctx, "track_detail", playAPI, query, &response); err != nil {
-			return playResponse{}, err
+		var mobile mobilePlayResponse
+		mobileErr := c.get(ctx, "track_detail_mobile", playAPI, query, &mobile)
+		mobileName := clean(mobile.FileName)
+		d := playDetails{
+			Title: clean(mobile.SongName),
+			Artist: clean(mobile.SingerName),
+			Album: clean(first(mobile.AlbumName, mobile.AlbumNameCamel)),
+			Image: normalizeImage(first(mobile.AlbumImage, mobile.ImageURL)),
+			Duration: playDuration(mobile.TimeLength),
+			PlayURL: mobile.URL,
+			Paid: mobile.PayType != 0 || mobile.Privilege != 0,
 		}
-		if response.FileName == "" {
-			return playResponse{}, &port.RejectedError{Err: errors.New("酷狗中没有这首歌，或歌曲已下架")}
+		if d.Title == "" || d.Artist == "" {
+			artist, title := splitFilename(mobileName)
+			if d.Artist == "" { d.Artist = artist }
+			if d.Title == "" { d.Title = title }
 		}
-		return response, nil
+		if mobileErr == nil && mobileName != "" {
+			if d.Paid { return d, nil }
+			if d.PlayURL != "" { return d, nil }
+		}
+
+		// 移动端接口偶尔返回空地址或触发风控时，尝试酷狗公开网页详情接口。
+		var pc pcPlayResponse
+		pcQuery := url.Values{
+			"r": {"play/getdata"},
+			"callback": {"alisten"},
+			"mid": {"1"},
+			"appid": {"1014"},
+			"platid": {"4"},
+			"hash": {hash},
+			"album_id": {albumID},
+		}
+		pcErr := c.get(ctx, "track_detail_web_fallback", pcPlayAPI, pcQuery, &pc)
+		if pcErr == nil && pc.Status == 1 && pc.ErrCode == 0 && pc.Data.Hash != "" {
+			name := clean(pc.Data.AudioName)
+			artist := clean(first(pc.Data.Author))
+			title := clean(first(pc.Data.SongName))
+			if artist == "" || title == "" {
+				fileArtist, fileTitle := splitFilename(name)
+				if artist == "" { artist = fileArtist }
+				if title == "" { title = fileTitle }
+			}
+			return playDetails{
+				Title: first(title, d.Title),
+				Artist: first(artist, d.Artist),
+				Album: first(clean(pc.Data.Album), d.Album),
+				Image: first(normalizeImage(pc.Data.Image), d.Image),
+				Duration: func() time.Duration {
+					if pc.Data.DurationMS > 0 { return playDuration(pc.Data.DurationMS) }
+					return d.Duration
+				}(),
+				Lyric: clean(pc.Data.Lyric),
+				PlayURL: pc.Data.PlayURL,
+				BackupURL: pc.Data.BackupURL,
+				Paid: pc.Data.Privilege != 0,
+				FreePart: pc.Data.FreePart != 0,
+			}, nil
+		}
+		if mobileErr == nil && mobileName != "" {
+			return d, nil
+		}
+		if pcErr != nil {
+			return playDetails{}, fmt.Errorf("酷狗移动端与网页端详情接口均不可用：移动端：%v；网页端：%w", mobileErr, pcErr)
+		}
+		return playDetails{}, &port.RejectedError{Err: errors.New("酷狗中没有这首歌，或歌曲已下架")}
 	})
+}
+
+func detailMeta(d playDetails, id string) track.Meta {
+	return track.Meta{
+		Title: d.Title,
+		Artist: d.Artist,
+		Album: d.Album,
+		CoverURL: d.Image,
+		PageURL: func() string { hash, _, _ := decodeID(id); return track.KugouPageURL(hash) }(),
+		Duration: d.Duration,
+	}
 }
 
 func (c *Client) TrackMeta(ctx context.Context, id string) (track.Meta, error) {
 	d, err := c.playDetails(ctx, id)
 	if err != nil { return track.Meta{}, err }
-	artist, title := splitFilename(d.FileName)
-	hash, _, _ := decodeID(id)
-	return track.Meta{
-		Title: title,
-		Artist: artist,
-		Album: clean(d.AlbumName),
-		CoverURL: normalizeImage(d.AlbumImage),
-		PageURL: track.KugouPageURL(hash),
-		Duration: max(0, time.Duration(d.TimeLength)*time.Second),
-	}, nil
+	return detailMeta(d, id), nil
 }
 
 func (c *Client) PlayURL(ctx context.Context, id string) (string, error) {
 	d, err := c.playDetails(ctx, id)
 	if err != nil { return "", err }
-	if d.PayType != 0 || d.URL == "" {
-		return "", &port.RejectedError{Err: errors.New("酷狗未向当前访问提供这首歌曲的公开完整播放地址")}
+	if d.Paid || d.FreePart {
+		return "", &port.RejectedError{Err: errors.New("这首酷狗歌曲属于付费或试听内容，不能作为完整曲目播放")}
 	}
-	u, err := url.Parse(d.URL)
-	if err != nil || !allowedAudioURL(u) {
-		return "", &port.RejectedError{Err: errors.New("酷狗没有提供有效的完整播放地址")}
+	for _, candidate := range []string{d.PlayURL, d.BackupURL} {
+		if candidate == "" { continue }
+		secure := secureAudioURL(candidate)
+		u, err := url.Parse(secure)
+		if err == nil && allowedAudioURL(u) { return secure, nil }
 	}
-	return d.URL, nil
+	return "", &port.RejectedError{Err: errors.New("酷狗没有向当前访问提供有效的完整播放地址")}
 }
 
 func (c *Client) lyrics(ctx context.Context, id string) (string, error) {
@@ -390,15 +516,30 @@ func (c *Client) lyrics(ctx context.Context, id string) (string, error) {
 }
 
 func (c *Client) Resolve(ctx context.Context, id string) (port.Resolved, error) {
-	meta, err := c.TrackMeta(ctx, id)
+	d, err := c.playDetails(ctx, id)
 	if err != nil { return port.Resolved{}, err }
-	audioURL, err := c.PlayURL(ctx, id)
-	if err != nil { return port.Resolved{}, err }
+	meta := detailMeta(d, id)
+	if d.Paid || d.FreePart {
+		return port.Resolved{}, &port.RejectedError{Err: errors.New("这首酷狗歌曲属于付费或试听内容，不能作为完整曲目播放")}
+	}
+	var audioURL string
+	for _, candidate := range []string{d.PlayURL, d.BackupURL} {
+		if candidate == "" { continue }
+		secure := secureAudioURL(candidate)
+		u, parseErr := url.Parse(secure)
+		if parseErr == nil && allowedAudioURL(u) { audioURL = secure; break }
+	}
+	if audioURL == "" {
+		return port.Resolved{}, &port.RejectedError{Err: errors.New("酷狗没有向当前访问提供有效的完整播放地址")}
+	}
 	audio, err := c.downloadAudio(ctx, audioURL)
 	if err != nil { return port.Resolved{}, err }
-	lyric, lyricErr := c.lyrics(ctx, id)
-	if lyricErr != nil && c.logger != nil {
-		c.logger.Debug("获取酷狗歌词失败", "error", lyricErr)
+	lyric := d.Lyric
+	if strings.TrimSpace(lyric) == "" {
+		lyric, err = c.lyrics(ctx, id)
+		if err != nil && c.logger != nil {
+			c.logger.Debug("获取酷狗歌词失败", "error", err)
+		}
 	}
 	return port.Resolved{Meta: meta, Lyric: lyric, Audio: audio}, nil
 }
