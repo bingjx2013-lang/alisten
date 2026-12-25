@@ -29,7 +29,11 @@ class MainActivity : ComponentActivity() {
         setContent { MaterialTheme(colorScheme = darkColorScheme()) {
             AlistenApp(
                 initialToken = store.getToken(),
+                initialDevice = store.getDevice(),
+                initialServer = store.getServer(),
                 onSaveToken = store::saveToken,
+                onSaveDevice = store::saveDevice,
+                onSaveServer = store::saveServer,
                 onClearToken = store::clear,
                 onPlay = { url -> player?.setMediaItem(MediaItem.fromUri(url)); player?.prepare(); player?.play() }
             )
@@ -42,12 +46,17 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 private fun AlistenApp(
     initialToken: String?,
+    initialDevice: String?,
+    initialServer: String?,
     onSaveToken: (String) -> Unit,
+    onSaveDevice: (String) -> Unit,
+    onSaveServer: (String) -> Unit,
     onClearToken: () -> Unit,
     onPlay: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var server by remember { mutableStateOf("") }
+    var server by remember { mutableStateOf(initialServer.orEmpty()) }
+    var device by remember { mutableStateOf(initialDevice.orEmpty()) }
     var token by remember { mutableStateOf(initialToken.orEmpty()) }
     var ticket by remember { mutableStateOf("") }
     var roomId by remember { mutableStateOf("") }
@@ -85,10 +94,17 @@ private fun AlistenApp(
                     scope.launch { 
                         try {
                             val client = withContext(Dispatchers.IO) { AlistenApi(serverValue) }
-                            val member = if (token.isNotBlank()) token else withContext(Dispatchers.IO) { client.createGuest() }
-                            val finalToken = if (userValue.isNotBlank() && passValue.isNotBlank())
-                                withContext(Dispatchers.IO) { client.login(member, userValue, passValue).first } else member
-                            api = client; token = finalToken; onSaveToken(finalToken)
+                            val hasCredentials = userValue.isNotBlank() && passValue.isNotBlank()
+                            val member = if (hasCredentials || token.isBlank()) withContext(Dispatchers.IO) { client.createGuest() } else token
+                            if (hasCredentials) {
+                                val login = withContext(Dispatchers.IO) { client.login(member, userValue, passValue, device.takeIf { it.isNotBlank() }) }
+                                token = login.first; device = login.second
+                                onSaveToken(login.first); onSaveDevice(login.second)
+                            } else {
+                                token = member
+                                onSaveToken(member)
+                            }
+                            api = client; onSaveServer(serverValue)
                             rooms = withContext(Dispatchers.IO) { client.listRooms() }
                         } catch (e: Exception) { error = e.message ?: "连接失败" }
                         finally { busy = false }
@@ -96,7 +112,7 @@ private fun AlistenApp(
                 }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "连接中…" else "连接并进入") }
                 if (rooms.isNotEmpty()) {
                     Text("选择房间", style = MaterialTheme.typography.titleMedium)
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(rooms) { room -> Card(onClick = {
                             val client = api ?: return@Card
                             busy = true

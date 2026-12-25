@@ -50,8 +50,9 @@ class AlistenApi(base: String) {
     }
 
     fun createGuest(): String = call("/api/members", "POST").getString("memberToken")
-    fun login(token: String, username: String, password: String): Pair<String, String> {
+    fun login(token: String, username: String, password: String, device: String? = null): Pair<String, String> {
         val body = JSONObject().put("username", username).put("password", password)
+        if (!device.isNullOrBlank()) body.put("device", device)
         val response = call("/api/sessions", "POST", body, token)
         return response.getString("memberToken") to response.optString("device")
     }

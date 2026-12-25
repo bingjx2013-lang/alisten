@@ -15,5 +15,9 @@ class SessionStore(context: Context) {
     )
     fun getToken() = prefs.getString("member_token", null)
     fun saveToken(token: String) { prefs.edit().putString("member_token", token).apply() }
+    fun getDevice() = prefs.getString("login_device", null)
+    fun saveDevice(device: String) { prefs.edit().putString("login_device", device).apply() }
+    fun getServer() = prefs.getString("server_url", null)
+    fun saveServer(server: String) { prefs.edit().putString("server_url", server).apply() }
     fun clear() { prefs.edit().remove("member_token").apply() }
 }
