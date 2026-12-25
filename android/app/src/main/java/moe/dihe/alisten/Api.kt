@@ -49,6 +49,8 @@ class AlistenApi(base: String) {
         }
     }
 
+    fun serverBaseUrl(): String = baseUrl
+
     fun createGuest(): String = call("/api/members", "POST").getString("memberToken")
     fun register(memberToken: String, username: String, password: String) {
         val body = JSONObject().put("username", username).put("password", password)

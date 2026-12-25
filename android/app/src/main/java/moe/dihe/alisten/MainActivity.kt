@@ -23,7 +23,6 @@ import java.util.concurrent.Executor
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -102,16 +101,20 @@ private fun AlistenApp(
     var busy by remember { mutableStateOf(false) }
     var api by remember { mutableStateOf<AlistenApi?>(null) }
 
-    LaunchedEffect(ticket) {
-        if (ticket.isNotBlank()) {
-            while (true) {
-                delay(4_000)
-                val client = api ?: continue
-                runCatching { withContext(Dispatchers.IO) { client.roomState(ticket) } }
-                    .onSuccess { state = it }
-                    .onFailure { error = it.message ?: "房间同步失败" }
-            }
-        }
+    DisposableEffect(ticket, roomId, api) {
+        val client = api
+        val activeTicket = ticket
+        val activeRoom = roomId
+        val socket = if (client != null && activeTicket.isNotBlank() && activeRoom.isNotBlank()) {
+            AlistenRoomSocket(
+                client.serverBaseUrl(),
+                activeRoom,
+                activeTicket,
+                onState = { snapshot -> state = snapshot; error = "" },
+                onError = { message -> error = message }
+            ).also { it.connect() }
+        } else null
+        onDispose { socket?.close() }
     }
 
     Scaffold(
