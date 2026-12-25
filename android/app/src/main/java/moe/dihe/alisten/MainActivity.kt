@@ -17,7 +17,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: SessionStore
@@ -63,8 +62,6 @@ private fun AlistenApp(
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var api by remember { mutableStateOf<AlistenApi?>(null) }
-
-    suspend fun io(block: () -> Unit) { withContext(Dispatchers.IO) { block() } }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("Alisten", fontWeight = FontWeight.Bold) }, actions = {
@@ -170,7 +167,7 @@ private fun AlistenApp(
                             }) { Text("点歌") }
                         } }
                     }
-                    state?.waiting?.forEach { item -> item(item.id) { Text("排队：${item.title} · ${item.artist}") } }
+                    state?.waiting?.forEach { queueEntry -> item(queueEntry.id) { Text("排队：${queueEntry.title} · ${queueEntry.artist}") } }
                 }
                 OutlinedButton(onClick = {
                     val client = api ?: return@OutlinedButton
