@@ -48,6 +48,10 @@ export function mediaOrigin(item: StoredMedia): string {
       return '网易云音乐'
     case 'qq':
       return 'QQ 音乐'
+    case 'kugou':
+      return '酷狗音乐'
+    case 'soda':
+      return '汽水音乐'
     case 'link':
       try {
         return new URL(item.link).host
