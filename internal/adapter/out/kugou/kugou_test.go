@@ -2,7 +2,9 @@ package kugou
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 )
@@ -28,6 +30,7 @@ func TestSearchResultFreeFilter(t *testing.T) {
 		{Hash: "h", Privilege: 1},
 		{Hash: "h", PayType320: 1},
 		{Hash: "h", PayTypeSQ: 1},
+		{Hash: "h", FreePart: 1},
 	}
 	for _, item := range cases {
 		if isFree(item) {
@@ -87,6 +90,7 @@ func TestAllowedAudioURLRequiresHTTPSAndKugouHost(t *testing.T) {
 		want bool
 	}{
 		{"https://fs.kugou.com/audio.mp3", true},
+		{"https://fs.kugou.com:8443/audio.mp3", false},
 		{"https://kugou.com/audio.mp3", true},
 		{"http://fs.kugou.com/audio.mp3", false},
 		{"https://kugou.com.attacker.example/audio.mp3", false},
@@ -125,4 +129,65 @@ func TestPaidOrPreviewWebDetailIsRejected(t *testing.T) {
 	if !d.Paid { t.Fatal("paid detail flag was lost") }
 	d = playDetails{PlayURL: "https://fs.open.kugou.com/preview.mp3", FreePart: true}
 	if !d.FreePart { t.Fatal("preview detail flag was lost") }
+}
+
+func TestPlayDurationMillisecondsAndLegacySeconds(t *testing.T) {
+	cases := []struct { raw int64; want time.Duration }{
+		{269000, 269 * time.Second},
+		{8000, 8 * time.Second},
+		{269, 269 * time.Second},
+		{999, 999 * time.Second},
+		{0, 0},
+	}
+	for _, tt := range cases {
+		if got := playDuration(tt.raw); got != tt.want {
+			t.Errorf("playDuration(%d) = %s, want %s", tt.raw, got, tt.want)
+		}
+	}
+}
+
+func TestSecureAudioURLUpgradesOnlyKugouHosts(t *testing.T) {
+	cases := []struct { raw, want string }{
+		{"http://fs.open.kugou.com/song.mp3", "https://fs.open.kugou.com/song.mp3"},
+		{"https://fs.kugou.com/song.mp3", "https://fs.kugou.com/song.mp3"},
+		{"http://kugou.com:80/song.mp3", "https://kugou.com/song.mp3"},
+		{"http://kugou.com.attacker.test/song.mp3", ""},
+		{"https://example.com/song.mp3", ""},
+		{"https://user@fs.kugou.com/song.mp3", ""},
+		{"https://fs.kugou.com:8443/song.mp3", ""},
+	}
+	for _, tt := range cases {
+		if got := secureAudioURL(tt.raw); got != tt.want {
+			t.Errorf("secureAudioURL(%q) = %q, want %q", tt.raw, got, tt.want)
+		}
+	}
+}
+
+func TestNormalizeImageAcceptsOnlyKugouHTTPSHosts(t *testing.T) {
+	if got := normalizeImage("http://imge.kugou.com/stdmusic/{size}/cover.jpg"); got != "https://imge.kugou.com/stdmusic/400/cover.jpg" {
+		t.Fatalf("normalizeImage() = %q", got)
+	}
+	if got := normalizeImage("https://images.attacker.test/cover.jpg"); got != "" {
+		t.Fatalf("untrusted image host was accepted: %q", got)
+	}
+}
+
+func TestCachedConcurrentAccess(t *testing.T) {
+	client := New(&http.Client{}, nil, nil)
+	var wg sync.WaitGroup
+	for i := 0; i < 128; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				value, err := cached(client, "shared-key", func() (string, error) {
+					return "cached-value", nil
+				})
+				if err != nil || value != "cached-value" {
+					t.Errorf("cached() = %q, %v", value, err)
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }

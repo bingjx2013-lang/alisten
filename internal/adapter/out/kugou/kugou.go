@@ -58,6 +58,7 @@ type searchSong struct {
 	PayTypeLower int64 `json:"pay_type"`
 	PayType320 int64 `json:"pay_type_320"`
 	PayTypeSQ int64 `json:"pay_type_sq"`
+	FreePart int64 `json:"is_free_part"`
 	Privilege int64 `json:"privilege"`
 	Image string `json:"Image"`
 	ImageURL string `json:"imgurl"`
@@ -73,6 +74,7 @@ type mobilePlayResponse struct {
 	TimeLength int64 `json:"timeLength"`
 	PayType int64 `json:"pay_type"`
 	Privilege int64 `json:"privilege"`
+	FreePart int64 `json:"is_free_part"`
 	URL string `json:"url"`
 	BitRate int64 `json:"bitRate"`
 	FileSize int64 `json:"fileSize"`
@@ -233,7 +235,7 @@ func splitFilename(value string) (artist, title string) {
 }
 
 func isFree(item searchSong) bool {
-	return songPayType(item) == 0 && item.PayType320 == 0 && item.PayTypeSQ == 0 && songHash(item) != ""
+	return songPayType(item) == 0 && item.PayType320 == 0 && item.PayTypeSQ == 0 && item.FreePart == 0 && songHash(item) != ""
 }
 
 func toSong(item searchSong) port.Song {
@@ -375,7 +377,7 @@ func (c *Client) PlaylistTracks(ctx context.Context, playlistID string) ([]port.
 func playDuration(value int64) time.Duration {
 	if value <= 0 { return 0 }
 	// 现代移动端接口返回毫秒；兼容旧版接口返回秒的情况。
-	if value >= 10_000 { return time.Duration(value) * time.Millisecond }
+	if value >= 1_000 { return time.Duration(value) * time.Millisecond }
 	return time.Duration(value) * time.Second
 }
 
@@ -395,6 +397,7 @@ func (c *Client) playDetails(ctx context.Context, id string) (playDetails, error
 			Duration: playDuration(mobile.TimeLength),
 			PlayURL: mobile.URL,
 			Paid: mobile.PayType != 0 || mobile.Privilege != 0,
+			FreePart: mobile.FreePart != 0,
 		}
 		if d.Title == "" || d.Artist == "" {
 			artist, title := splitFilename(mobileName)
@@ -402,7 +405,7 @@ func (c *Client) playDetails(ctx context.Context, id string) (playDetails, error
 			if d.Title == "" { d.Title = title }
 		}
 		if mobileErr == nil && mobileName != "" {
-			if d.Paid { return d, nil }
+			if d.Paid || d.FreePart { return d, nil }
 			if d.PlayURL != "" { return d, nil }
 		}
 

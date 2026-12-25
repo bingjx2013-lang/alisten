@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hashicorp/golang-lru/v2/expirable"
@@ -26,6 +27,7 @@ const (
 )
 
 type Client struct {
+	cacheMu sync.Mutex
 	api *http.Client
 	download *http.Client
 	cache *expirable.LRU[string, any]
@@ -59,12 +61,17 @@ func New(upstream *http.Client, observe func(source, op string, elapsed time.Dur
 }
 
 func cached[T any](c *Client, key string, fetch func() (T, error)) (T, error) {
-	if value, ok := c.cache.Get(key); ok {
+	c.cacheMu.Lock()
+	value, ok := c.cache.Get(key)
+	c.cacheMu.Unlock()
+	if ok {
 		return value.(T), nil
 	}
 	value, err := fetch()
 	if err == nil {
+		c.cacheMu.Lock()
 		c.cache.Add(key, value)
+		c.cacheMu.Unlock()
 	}
 	return value, err
 }
@@ -153,6 +160,8 @@ func allowedAudioURL(u *url.URL) bool {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if port != "" && port != "443" { return false }
 	return host == "kugou.com" || strings.HasSuffix(host, ".kugou.com")
 }
 
