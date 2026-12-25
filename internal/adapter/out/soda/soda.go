@@ -384,7 +384,7 @@ func (c *Client) downloadAudio(ctx context.Context, raw string) (io.ReadCloser, 
 	resp, err := c.download.Do(req)
 	if err != nil {
 		cancel()
-		return nil, fmt.Errorf("下载汽水音乐音频：%w", err)
+		return nil, safeDownloadError(err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
@@ -416,4 +416,19 @@ func (a *audio) Close() error {
 	err := a.ReadCloser.Close()
 	a.cancel()
 	return err
+}
+
+func safeDownloadError(err error) error {
+	var requestErr *url.Error
+	if errors.As(err, &requestErr) {
+		host := ""
+		if parsed, parseErr := url.Parse(requestErr.URL); parseErr == nil {
+			host = parsed.Host
+		}
+		if host != "" {
+			return fmt.Errorf("下载汽水音乐时请求 %s 失败：%w", host, requestErr.Err)
+		}
+		return fmt.Errorf("下载汽水音乐时网络请求失败：%w", requestErr.Err)
+	}
+	return fmt.Errorf("下载汽水音乐时网络请求失败：%w", err)
 }

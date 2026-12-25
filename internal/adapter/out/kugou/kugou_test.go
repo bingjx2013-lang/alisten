@@ -36,3 +36,19 @@ func TestSongMeta(t *testing.T) {
 		t.Fatalf("unexpected Kugou song: %#v", got)
 	}
 }
+
+func TestUnwrapJSONP(t *testing.T) {
+	cases := []struct {
+		input string
+		want  string
+	}{
+		{ `<!--KG_TAG_RES_START-->{"status":1}<!--KG_TAG_RES_END-->`, `{"status":1}` },
+		{ `alisten({"status":1});`, `{"status":1}` },
+		{ `{"status":1}`, `{"status":1}` },
+	}
+	for _, tt := range cases {
+		if got := string(unwrapJSONP([]byte(tt.input))); got != tt.want {
+			t.Errorf("unwrapJSONP(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+	}
+}

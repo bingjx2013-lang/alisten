@@ -106,6 +106,9 @@ func (c *Client) get(ctx context.Context, op, endpoint string, query url.Values,
 
 func unwrapJSONP(raw []byte) []byte {
 	text := strings.TrimSpace(string(raw))
+	text = strings.TrimPrefix(text, "<!--KG_TAG_RES_START-->")
+	text = strings.TrimSuffix(text, "<!--KG_TAG_RES_END-->")
+	text = strings.TrimSpace(text)
 	if i := strings.IndexByte(text, '('); i >= 0 {
 		if j := strings.LastIndex(text, ')'); j > i {
 			text = text[i+1:j]
@@ -130,7 +133,7 @@ func (c *Client) downloadAudio(ctx context.Context, rawURL string) (io.ReadClose
 	resp, err := c.download.Do(req)
 	if err != nil {
 		cancel()
-		return nil, fmt.Errorf("下载酷狗音频：%w", err)
+		return nil, safeDownloadError("酷狗音频", err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
@@ -157,4 +160,19 @@ func (a *audio) Close() error {
 	err := a.ReadCloser.Close()
 	a.cancel()
 	return err
+}
+
+func safeDownloadError(label string, err error) error {
+	var requestErr *url.Error
+	if errors.As(err, &requestErr) {
+		host := ""
+		if parsed, parseErr := url.Parse(requestErr.URL); parseErr == nil {
+			host = parsed.Host
+		}
+		if host != "" {
+			return fmt.Errorf("下载%s时请求 %s 失败：%w", label, host, requestErr.Err)
+		}
+		return fmt.Errorf("下载%s时网络请求失败：%w", label, requestErr.Err)
+	}
+	return fmt.Errorf("下载%s时网络请求失败：%w", label, err)
 }
