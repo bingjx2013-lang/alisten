@@ -205,7 +205,7 @@ func (c *Client) SearchTracks(ctx context.Context, keyword string, page, size in
 		return nil, 0, errors.New("酷狗搜索分页参数无效")
 	}
 	if page-1 > (maxSearchResults-1)/size { return nil, 0, nil }
-	return cached(c, fmt.Sprintf("search:%d:%d:%s", page, size, keyword), func() (searchPage, error) {
+	result, err := cached(c, fmt.Sprintf("search:%d:%d:%s", page, size, keyword), func() (searchPage, error) {
 		query := url.Values{
 			"keyword": {keyword},
 			"page": {strconv.FormatInt(page, 10)},
@@ -235,6 +235,7 @@ func (c *Client) SearchTracks(ctx context.Context, keyword string, page, size in
 		if total == 0 && page == 1 { total = int64(len(out)) }
 		return searchPage{items: out, total: total}, nil
 	})
+	return result.items, result.total, err
 }
 
 func (c *Client) SearchPlaylists(ctx context.Context, keyword string, page, size int64) ([]port.Playlist, int64, error) {

@@ -20,7 +20,7 @@ export function isSodaMusicLink(link: string): boolean {
   const trackId = url.searchParams.get('track_id')
   const canonical = host === 'music.douyin.com' && url.pathname === '/qishui/share/track'
     && trackId !== null && /^\d+$/.test(trackId)
-  const short = host === 'qishui.douyin.com' && /^\/s\/[A-Za-z0-9_-]+\/?$/.test(url.pathname)
+  const short = host === 'qishui.douyin.com' && /^\/s\/[\w-]+\/?$/.test(url.pathname)
   return canonical || short
 }
 

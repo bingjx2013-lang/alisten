@@ -115,7 +115,7 @@ func unwrapJSONP(raw []byte) []byte {
 	text = strings.TrimSuffix(text, "<!--KG_TAG_RES_END-->")
 	text = strings.TrimSpace(text)
 	if i := strings.IndexByte(text, '('); i >= 0 {
-		if j := strings.LastIndex(text, ')'); j > i {
+		if j := strings.LastIndex(text, ")"); j > i {
 			text = text[i+1:j]
 		}
 	}
