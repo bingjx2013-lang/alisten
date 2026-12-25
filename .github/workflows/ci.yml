@@ -85,8 +85,29 @@ jobs:
             --set secrets.storageSecretAccessKey=test \
             >/dev/null
 
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build Android debug APK and run unit tests
+        run: gradle -p android :app:assembleDebug :app:testDebugUnitTest
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: alisten-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+
   images:
-    needs: [go, web, helm]
+    needs: [go, web, helm, android]
     runs-on: ubuntu-latest
     permissions:
       contents: read
