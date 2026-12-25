@@ -10,12 +10,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -72,6 +74,18 @@ private fun AlistenApp(
     var busy by remember { mutableStateOf(false) }
     var api by remember { mutableStateOf<AlistenApi?>(null) }
 
+    LaunchedEffect(ticket) {
+        if (ticket.isNotBlank()) {
+            while (true) {
+                delay(4_000)
+                val client = api ?: continue
+                runCatching { withContext(Dispatchers.IO) { client.roomState(ticket) } }
+                    .onSuccess { state = it }
+                    .onFailure { error = it.message ?: "房间同步失败" }
+            }
+        }
+    }
+
     Scaffold(
         topBar = { TopAppBar(title = { Text("Alisten", fontWeight = FontWeight.Bold) }, actions = {
             if (token.isNotBlank()) TextButton(onClick = { token = ""; ticket = ""; onClearToken() }) { Text("退出") }
@@ -85,7 +99,7 @@ private fun AlistenApp(
                 Text("连接服务器", style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(server, { server = it }, label = { Text("服务器 HTTPS 地址") }, placeholder = { Text("https://your-alisten-domain") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(username, { username = it }, label = { Text("用户名（已有账号可填）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(password, { password = it }, label = { Text("密码（可留空使用游客）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(password, { password = it }, label = { Text("密码（可留空使用游客）") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
                 Button(enabled = !busy, onClick = {
                     busy = true; error = ""
                     val serverValue = server
