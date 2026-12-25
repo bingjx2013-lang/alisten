@@ -16,8 +16,8 @@ import (
 
 const (
 	searchAPI = "https://songsearch.kugou.com/song_search_v2"
-	cdnAPI = "http://mobilecdn.kugou.com/api/v3"
-	playAPI = "http://m.kugou.com/app/i/getSongInfo.php"
+	cdnAPI = "https://mobilecdn.kugou.com/api/v3"
+	playAPI = "https://m.kugou.com/app/i/getSongInfo.php"
 	lyricSearchAPI = "https://krcs.kugou.com/search"
 	lyricDownloadAPI = "https://lyrics.kugou.com/download"
 	maxSearchResults = 600

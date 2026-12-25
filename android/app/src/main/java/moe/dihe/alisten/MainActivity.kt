@@ -1,0 +1,184 @@
+package moe.dihe.alisten
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private lateinit var store: SessionStore
+    private var player: ExoPlayer? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        store = SessionStore(this)
+        player = ExoPlayer.Builder(this).build()
+        setContent { MaterialTheme(colorScheme = darkColorScheme()) {
+            AlistenApp(
+                initialToken = store.getToken(),
+                onSaveToken = store::saveToken,
+                onClearToken = store::clear,
+                onPlay = { url -> player?.setMediaItem(MediaItem.fromUri(url)); player?.prepare(); player?.play() }
+            )
+        } }
+    }
+    override fun onDestroy() { player?.release(); player = null; super.onDestroy() }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun AlistenApp(
+    initialToken: String?,
+    onSaveToken: (String) -> Unit,
+    onClearToken: () -> Unit,
+    onPlay: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var server by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf(initialToken.orEmpty()) }
+    var ticket by remember { mutableStateOf("") }
+    var roomId by remember { mutableStateOf("") }
+    var roomName by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var keyword by remember { mutableStateOf("") }
+    var newRoomName by remember { mutableStateOf("") }
+    var rooms by remember { mutableStateOf(emptyList<RoomItem>()) }
+    var songs by remember { mutableStateOf(emptyList<SongItem>()) }
+    var state by remember { mutableStateOf<RoomState?>(null) }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var api by remember { mutableStateOf<AlistenApi?>(null) }
+
+    suspend fun io(block: () -> Unit) { withContext(Dispatchers.IO) { block() } }
+
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("Alisten", fontWeight = FontWeight.Bold) }, actions = {
+            if (token.isNotBlank()) TextButton(onClick = { token = ""; ticket = ""; onClearToken() }) { Text("退出") }
+        }) },
+        bottomBar = { if (ticket.isNotBlank()) NavigationBar {
+            NavigationBarItem(selected = true, onClick = { }, icon = { Text("♫") }, label = { Text("房间") })
+        } }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (ticket.isBlank()) {
+                Text("连接服务器", style = MaterialTheme.typography.titleLarge)
+                OutlinedTextField(server, { server = it }, label = { Text("服务器 HTTPS 地址") }, placeholder = { Text("https://your-alisten-domain") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(username, { username = it }, label = { Text("用户名（已有账号可填）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(password, { password = it }, label = { Text("密码（可留空使用游客）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Button(enabled = !busy, onClick = {
+                    busy = true; error = ""
+                    val serverValue = server
+                    val userValue = username
+                    val passValue = password
+                    scope.launch { 
+                        try {
+                            val client = withContext(Dispatchers.IO) { AlistenApi(serverValue) }
+                            val member = if (token.isNotBlank()) token else withContext(Dispatchers.IO) { client.createGuest() }
+                            val finalToken = if (userValue.isNotBlank() && passValue.isNotBlank())
+                                withContext(Dispatchers.IO) { client.login(member, userValue, passValue).first } else member
+                            api = client; token = finalToken; onSaveToken(finalToken)
+                            rooms = withContext(Dispatchers.IO) { client.listRooms() }
+                        } catch (e: Exception) { error = e.message ?: "连接失败" }
+                        finally { busy = false }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "连接中…" else "连接并进入") }
+                if (rooms.isNotEmpty()) {
+                    Text("选择房间", style = MaterialTheme.typography.titleMedium)
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(rooms) { room -> Card(onClick = {
+                            val client = api ?: return@Card
+                            busy = true
+                            lifecycleScopeLaunch {
+                                try {
+                                    val newTicket = withContext(Dispatchers.IO) { client.roomTicket(token, room.id) }
+                                    ticket = newTicket; roomId = room.id; roomName = room.name
+                                    state = withContext(Dispatchers.IO) { client.roomState(newTicket) }
+                                } catch (e: Exception) { error = e.message ?: "进入房间失败" }
+                                finally { busy = false }
+                            }
+                        }) { Column(Modifier.padding(14.dp)) {
+                            Text(room.name, fontWeight = FontWeight.SemiBold)
+                            Text("${room.online}/${room.capacity} 人在线 · ${room.description}", style = MaterialTheme.typography.bodySmall)
+                        } } }
+                    }
+                }
+                OutlinedTextField(newRoomName, { newRoomName = it }, label = { Text("新建临时房间名称") }, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(enabled = !busy && newRoomName.isNotBlank() && api != null, onClick = {
+                    val client = api ?: return@OutlinedButton
+                    busy = true
+                    lifecycleScopeLaunch {
+                        try {
+                            val id = withContext(Dispatchers.IO) { client.createRoom(newRoomName) }
+                            roomId = id
+                            val newTicket = withContext(Dispatchers.IO) { client.roomTicket(token, id) }
+                            ticket = newTicket; roomName = newRoomName
+                            state = withContext(Dispatchers.IO) { client.roomState(newTicket) }
+                        } catch (e: Exception) { error = e.message ?: "创建房间失败" }
+                        finally { busy = false }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("创建临时房间") }
+            } else {
+                Text(roomName.ifBlank { "房间" }, style = MaterialTheme.typography.titleLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(keyword, { keyword = it }, label = { Text("搜索酷狗歌曲") }, modifier = Modifier.weight(1f), singleLine = true)
+                    Button(enabled = !busy && keyword.isNotBlank(), onClick = {
+                        val client = api ?: return@Button
+                        busy = true
+                        lifecycleScopeLaunch {
+                            try { songs = withContext(Dispatchers.IO) { client.searchKugou(ticket, keyword) } }
+                            catch (e: Exception) { error = e.message ?: "搜索失败" }
+                            finally { busy = false }
+                        }
+                    }) { Text("搜索") }
+                }
+                state?.nowPlaying?.let { song ->
+                    Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) {
+                        Text("正在播放", style = MaterialTheme.typography.labelMedium)
+                        Text(song.title, fontWeight = FontWeight.Bold)
+                        Text(song.artist)
+                        state?.mediaUrl?.let { url -> TextButton(onClick = { onPlay(url) }) { Text("播放") } }
+                    } }
+                }
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(songs) { song ->
+                        Card(shape = RoundedCornerShape(14.dp)) { Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(song.title, fontWeight = FontWeight.SemiBold)
+                                Text("${song.artist} · ${song.album}", style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton(onClick = {
+                                val client = api ?: return@TextButton
+                                lifecycleScopeLaunch {
+                                    try { withContext(Dispatchers.IO) { client.enqueue(ticket, song) }; state = withContext(Dispatchers.IO) { client.roomState(ticket) } }
+                                    catch (e: Exception) { error = e.message ?: "点歌失败" }
+                                }
+                            }) { Text("点歌") }
+                        } }
+                    }
+                    state?.waiting?.forEach { item -> item(item.id) { Text("排队：${item.title} · ${item.artist}") } }
+                }
+                OutlinedButton(onClick = {
+                    val client = api ?: return@OutlinedButton
+                    lifecycleScopeLaunch { try { state = withContext(Dispatchers.IO) { client.roomState(ticket) } } catch (e: Exception) { error = e.message ?: "刷新失败" } }
+                }, modifier = Modifier.fillMaxWidth()) { Text("刷新房间") }
+                TextButton(onClick = { ticket = ""; roomId = ""; songs = emptyList(); state = null }) { Text("离开房间") }
+            }
+            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        }
+    }
+}

@@ -149,7 +149,7 @@ func (c *Client) downloadAudio(ctx context.Context, rawURL string) (io.ReadClose
 }
 
 func allowedAudioURL(u *url.URL) bool {
-	if u == nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
+	if u == nil || u.Scheme != "https" || u.User != nil {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())

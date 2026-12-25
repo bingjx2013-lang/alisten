@@ -1,0 +1,117 @@
+package moe.dihe.alisten
+
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+data class RoomItem(val id: String, val name: String, val description: String, val online: Int, val capacity: Int)
+data class SongItem(val source: String, val id: String, val title: String, val artist: String, val album: String, val cover: String, val durationMs: Long)
+data class QueueItem(val id: String, val title: String, val artist: String, val source: String)
+data class RoomState(val title: String, val nowPlaying: SongItem?, val mediaUrl: String?, val waiting: List<QueueItem>)
+
+class AlistenApi(base: String) {
+    private val baseUrl = base.trim().trimEnd('/')
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
+        .build()
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    init {
+        val url = baseUrl.toHttpUrl()
+        require(url.isHttps) { "服务器地址必须使用 HTTPS" }
+    }
+
+    private fun call(path: String, method: String = "GET", body: JSONObject? = null, token: String? = null): JSONObject {
+        val requestBody = body?.toString()?.toRequestBody(jsonType)
+        val builder = Request.Builder().url(baseUrl + path).header("Accept", "application/json")
+        if (!token.isNullOrBlank()) builder.header("Authorization", "Bearer $token")
+        when (method) {
+            "POST" -> builder.post(requestBody ?: "{}".toRequestBody(jsonType))
+            "PATCH" -> builder.patch(requestBody ?: "{}".toRequestBody(jsonType))
+            "DELETE" -> builder.delete(requestBody)
+            else -> builder.get()
+        }
+        client.newCall(builder.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull()
+                throw IOException(message?.takeIf { it.isNotBlank() } ?: "服务器请求失败：HTTP ${response.code}")
+            }
+            return if (text.isBlank()) JSONObject() else JSONObject(text)
+        }
+    }
+
+    fun createGuest(): String = call("/api/members", "POST").getString("memberToken")
+    fun login(token: String, username: String, password: String): Pair<String, String> {
+        val body = JSONObject().put("username", username).put("password", password)
+        val response = call("/api/sessions", "POST", body, token)
+        return response.getString("memberToken") to response.optString("device")
+    }
+    fun listRooms(): List<RoomItem> {
+        val items = call("/api/rooms").optJSONArray("items") ?: JSONArray()
+        return (0 until items.length()).map { i ->
+            val x = items.getJSONObject(i)
+            RoomItem(x.getString("id"), x.optString("name"), x.optString("description"), x.optInt("onlineCount"), x.optInt("capacity"))
+        }
+    }
+    fun createRoom(name: String): String {
+        val body = JSONObject().put("name", name).put("description", "由 Alisten Android 创建")
+        return call("/api/rooms", "POST", body).getString("id")
+    }
+    fun roomTicket(memberToken: String, roomId: String): String =
+        call("/api/rooms/$roomId/tickets", "POST", JSONObject(), memberToken).getString("ticket")
+
+    fun searchKugou(ticket: String, keyword: String): List<SongItem> {
+        val url = (baseUrl + "/api/room/search/tracks").toHttpUrl().newBuilder()
+            .addQueryParameter("source", "kugou")
+            .addQueryParameter("keyword", keyword)
+            .addQueryParameter("page", "1")
+            .addQueryParameter("pageSize", "30")
+            .build()
+        val request = Request.Builder().url(url).header("Authorization", "Bearer $ticket").get().build()
+        client.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException(errorMessage(text, response.code))
+            val items = JSONObject(text).optJSONArray("items") ?: JSONArray()
+            return (0 until items.length()).map { i ->
+                val item = items.getJSONObject(i)
+                val track = item.getJSONObject("track")
+                val meta = item.getJSONObject("meta")
+                SongItem(track.getString("source"), track.getString("id"), meta.optString("title"),
+                    meta.optString("artist"), meta.optString("album"), meta.optString("coverUrl"), meta.optLong("durationMs"))
+            }
+        }
+    }
+    fun enqueue(ticket: String, song: SongItem) {
+        val body = JSONObject().put("track", JSONObject().put("source", song.source).put("id", song.id))
+        call("/api/room/queue", "POST", body, ticket)
+    }
+    fun roomState(ticket: String): RoomState {
+        val room = call("/api/room", token = ticket).getJSONObject("room")
+        val playing = room.optJSONObject("nowPlaying")
+        val current = playing?.optJSONObject("entry")
+        val meta = current?.optJSONObject("meta")
+        val track = current?.optJSONObject("track")
+        val now = if (meta != null && track != null) SongItem(track.optString("source"), track.optString("id"),
+            meta.optString("title"), meta.optString("artist"), meta.optString("album"), meta.optString("coverUrl"),
+            meta.optLong("durationMs")) else null
+        val waitingJson = room.optJSONArray("waiting") ?: JSONArray()
+        val waiting = (0 until waitingJson.length()).map { i ->
+            val entry = waitingJson.getJSONObject(i)
+            val m = entry.getJSONObject("meta")
+            QueueItem(entry.optString("id"), m.optString("title"), m.optString("artist"), entry.getJSONObject("track").optString("source"))
+        }
+        return RoomState(room.getJSONObject("room").optString("name"), now, playing?.optString("mediaUrl"), waiting)
+    }
+    private fun errorMessage(text: String, code: Int): String =
+        runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: "服务器请求失败：HTTP $code"
+}
