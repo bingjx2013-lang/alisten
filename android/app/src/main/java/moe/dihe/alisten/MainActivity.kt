@@ -103,7 +103,7 @@ private fun AlistenApp(
                         items(rooms) { room -> Card(onClick = {
                             val client = api ?: return@Card
                             busy = true
-                            lifecycleScopeLaunch {
+                            scope.launch {
                                 try {
                                     val newTicket = withContext(Dispatchers.IO) { client.roomTicket(token, room.id) }
                                     ticket = newTicket; roomId = room.id; roomName = room.name
@@ -121,7 +121,7 @@ private fun AlistenApp(
                 OutlinedButton(enabled = !busy && newRoomName.isNotBlank() && api != null, onClick = {
                     val client = api ?: return@OutlinedButton
                     busy = true
-                    lifecycleScopeLaunch {
+                    scope.launch {
                         try {
                             val id = withContext(Dispatchers.IO) { client.createRoom(newRoomName) }
                             roomId = id
@@ -139,7 +139,7 @@ private fun AlistenApp(
                     Button(enabled = !busy && keyword.isNotBlank(), onClick = {
                         val client = api ?: return@Button
                         busy = true
-                        lifecycleScopeLaunch {
+                        scope.launch {
                             try { songs = withContext(Dispatchers.IO) { client.searchKugou(ticket, keyword) } }
                             catch (e: Exception) { error = e.message ?: "搜索失败" }
                             finally { busy = false }
@@ -163,7 +163,7 @@ private fun AlistenApp(
                             }
                             TextButton(onClick = {
                                 val client = api ?: return@TextButton
-                                lifecycleScopeLaunch {
+                                scope.launch {
                                     try { withContext(Dispatchers.IO) { client.enqueue(ticket, song) }; state = withContext(Dispatchers.IO) { client.roomState(ticket) } }
                                     catch (e: Exception) { error = e.message ?: "点歌失败" }
                                 }
@@ -174,7 +174,7 @@ private fun AlistenApp(
                 }
                 OutlinedButton(onClick = {
                     val client = api ?: return@OutlinedButton
-                    lifecycleScopeLaunch { try { state = withContext(Dispatchers.IO) { client.roomState(ticket) } } catch (e: Exception) { error = e.message ?: "刷新失败" } }
+                    scope.launch { try { state = withContext(Dispatchers.IO) { client.roomState(ticket) } } catch (e: Exception) { error = e.message ?: "刷新失败" } }
                 }, modifier = Modifier.fillMaxWidth()) { Text("刷新房间") }
                 TextButton(onClick = { ticket = ""; roomId = ""; songs = emptyList(); state = null }) { Text("离开房间") }
             }
