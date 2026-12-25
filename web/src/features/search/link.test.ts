@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { linkOf, pickableLink } from './link'
+import { isSodaMusicLink, linkOf, pickableLink } from './link'
 
 describe('linkOf', () => {
   it.each([
