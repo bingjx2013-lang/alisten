@@ -1,6 +1,6 @@
 import type { NowPlaying, Track } from '@/core/realtime'
 import { describe, expect, it } from 'vitest'
-import { playKey, sameTrack } from './track'
+import { playKey, sameTrack, sourceName } from './track'
 
 describe('sameTrack', () => {
   const track: Track = { source: 'qq', id: '1' }
@@ -31,5 +31,16 @@ describe('playKey', () => {
     expect(playKey(null)).toBe('')
     expect(playKey(undefined)).toBe('')
     expect(playKey(nowPlaying('', 0))).not.toBe('')
+  })
+})
+
+describe('sourceName', () => {
+  it('显示新增平台的来源名称', () => {
+    expect(sourceName({ source: 'kugou', id: 'abc' })).toBe('酷狗音乐')
+    expect(sourceName({ source: 'soda', id: '123' })).toBe('汽水音乐')
+  })
+
+  it('不为未标记来源增加名称', () => {
+    expect(sourceName({ source: 'netease', id: '1' })).toBeUndefined()
   })
 })

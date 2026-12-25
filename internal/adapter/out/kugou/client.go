@@ -35,7 +35,12 @@ type Client struct {
 
 func New(upstream *http.Client, observe func(source, op string, elapsed time.Duration, err error), logger *slog.Logger) *Client {
 	api := *upstream
-	api.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	api.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || !allowedAudioURL(req.URL) {
+			return errors.New("酷狗接口重定向目标不在允许的域名范围内")
+		}
+		return nil
+	}
 	download := *upstream
 	download.Timeout = downloadTimeout
 	download.CheckRedirect = func(req *http.Request, _ []*http.Request) error {
@@ -120,7 +125,7 @@ func unwrapJSONP(raw []byte) []byte {
 func (c *Client) downloadAudio(ctx context.Context, rawURL string) (io.ReadCloser, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || !allowedAudioURL(u) {
-		return nil, errors.New("酷狗没有返回有效的 HTTPS 音频地址")
+		return nil, errors.New("酷狗没有返回有效的音频地址")
 	}
 	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -144,7 +149,7 @@ func (c *Client) downloadAudio(ctx context.Context, rawURL string) (io.ReadClose
 }
 
 func allowedAudioURL(u *url.URL) bool {
-	if u == nil || u.Scheme != "https" || u.User != nil {
+	if u == nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())

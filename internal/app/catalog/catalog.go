@@ -169,6 +169,21 @@ func (s *Service) ResolveLink(ctx context.Context, link string) (track.Track, tr
 		m, err := s.TrackMeta(ctx, t)
 		return t, m, err
 	}
+	if track.SodaShareURL(link) {
+		resolver, ok := s.additional[track.Soda].(interface {
+			TrackIDFromLink(context.Context, string) (string, error)
+		})
+		if !ok {
+			return track.Track{}, track.Meta{}, errors.New("汽水音乐分享链接解析器不可用")
+		}
+		id, err := resolver.TrackIDFromLink(ctx, link)
+		if err != nil {
+			return track.Track{}, track.Meta{}, upstream(track.Soda, "识别分享链接", err)
+		}
+		t := track.Track{Source: track.Soda, ID: id}
+		m, err := s.TrackMeta(ctx, t)
+		return t, m, err
+	}
 	id, ok, err := s.links.Recognize(ctx, link)
 	var rejected *port.RejectedError
 	switch {

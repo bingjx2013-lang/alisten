@@ -581,3 +581,25 @@ func TestResolveSodaShareLink(t *testing.T) {
 		t.Fatalf("汽水分享链接 = %#v, %#v, %v", gotTrack, gotMeta, err)
 	}
 }
+
+type sodaLinkTestSource struct {
+	*porttest.Source
+}
+
+func (s sodaLinkTestSource) TrackIDFromLink(_ context.Context, _ string) (string, error) {
+	return "123456789", nil
+}
+
+func TestResolveSodaShortLink(t *testing.T) {
+	f := newFixture(t, history{})
+	base := porttest.NewSource(track.Soda)
+	source := sodaLinkTestSource{Source: base}
+	want := song(track.Soda, "123456789", "测试歌曲")
+	f.add(base, want)
+	f.svc.RegisterSource(track.Soda, source)
+
+	gotTrack, gotMeta, err := f.svc.ResolveLink(t.Context(), "https://qishui.douyin.com/s/iX21ep91/")
+	if err != nil || gotTrack != want.Track || gotMeta != want.Meta {
+		t.Fatalf("汽水短分享链接 = %#v, %#v, %v", gotTrack, gotMeta, err)
+	}
+}

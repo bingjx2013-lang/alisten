@@ -60,6 +60,30 @@ func SodaPageURL(id string) string {
 }
 
 // SodaTrackIDFromURL 只接受汽水音乐公开歌曲分享页，不把任意 douyin.com 链接冒充成汽水歌曲。
+// SodaShareURL 识别汽水歌曲落地页及 qishui.douyin.com 的分享短链。
+func SodaShareURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" { return false }
+	host := strings.ToLower(u.Hostname())
+	if host != "music.douyin.com" && host != "qishui.douyin.com" { return false }
+	if id, ok := SodaTrackIDFromURL(raw); ok && id != "" { return true }
+	if host == "qishui.douyin.com" {
+		path := strings.TrimSuffix(u.Path, "/")
+		if strings.HasPrefix(path, "/s/") {
+			token := strings.TrimPrefix(path, "/s/")
+			if token != "" && !strings.Contains(token, "/") {
+				for _, r := range token {
+					if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+						return false
+					}
+				}
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func SodaTrackIDFromURL(raw string) (string, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" { return "", false }

@@ -18,10 +18,10 @@ export function isSodaMusicLink(link: string): boolean {
   const url = new URL(link)
   const host = url.hostname.toLowerCase()
   const trackId = url.searchParams.get('track_id')
-  return (host === 'music.douyin.com' || host === 'qishui.douyin.com')
-    && url.pathname === '/qishui/share/track'
-    && trackId !== null
-    && /^\d+$/.test(trackId)
+  const canonical = host === 'music.douyin.com' && url.pathname === '/qishui/share/track'
+    && trackId !== null && /^\d+$/.test(trackId)
+  const short = host === 'qishui.douyin.com' && /^\/s\/[A-Za-z0-9_-]+\/?$/.test(url.pathname)
+  return canonical || short
 }
 
 export function isBilibiliLink(link: string): boolean {

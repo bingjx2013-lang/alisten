@@ -1,6 +1,7 @@
 package kugou
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -17,23 +18,34 @@ func TestTrackIDRoundTrip(t *testing.T) {
 }
 
 func TestSearchResultFreeFilter(t *testing.T) {
-	free := searchSong{Hash:"h", AlbumID:"1", Name:"晴天", Artist:"周杰伦", Duration:269}
-	if !isFree(free) { t.Fatal("free track was rejected") }
+	free := searchSong{Hash: "h", AlbumID: "1", SongName: "晴天", SingerName: "周杰伦", Duration: 269}
+	if !isFree(free) {
+		t.Fatal("free track was rejected")
+	}
 	cases := []searchSong{
-		{Hash:"h", PayType:1},
-		{Hash:"h", Privilege:1},
-		{Hash:"h", PayType320:1},
-		{Hash:"h", PayTypeSQ:1},
+		{Hash: "h", PayType: 1},
+		{Hash: "h", Privilege: 1},
+		{Hash: "h", PayType320: 1},
+		{Hash: "h", PayTypeSQ: 1},
 	}
 	for _, item := range cases {
-		if isFree(item) { t.Errorf("paid/restricted result was accepted: %#v", item) }
+		if isFree(item) {
+			t.Errorf("paid/restricted result was accepted: %#v", item)
+		}
 	}
 }
 
 func TestSongMeta(t *testing.T) {
-	got := toSong(searchSong{Hash:"h", AlbumID:"1", Name:"晴天", Artist:"周杰伦", Album:"叶惠美", Duration:269})
-	if got.Track.ID != encodeID("h","1") || got.Meta.Title != "晴天" || got.Meta.Artist != "周杰伦" || got.Meta.Duration != 269*time.Second {
+	got := toSong(searchSong{Hash: "h", AlbumID: "1", SongName: "晴天", SingerName: "周杰伦", AlbumName: "叶惠美", Duration: 269})
+	if got.Track.ID != encodeID("h", "1") || got.Meta.Title != "晴天" || got.Meta.Artist != "周杰伦" || got.Meta.Duration != 269*time.Second {
 		t.Fatalf("unexpected Kugou song: %#v", got)
+	}
+}
+
+func TestPlaylistMapping(t *testing.T) {
+	got := toPlaylist(playlistItem{ID: "1001", Name: "收藏歌单", Creator: "用户", TrackCount: 80, PlayCount: 900})
+	if got.ID != "1001" || got.Name != "收藏歌单" || got.Creator != "用户" || got.TrackCount != 80 || got.PlayCount != 900 {
+		t.Fatalf("unexpected Kugou playlist: %#v", got)
 	}
 }
 
@@ -50,5 +62,20 @@ func TestUnwrapJSONP(t *testing.T) {
 		if got := string(unwrapJSONP([]byte(tt.input))); got != tt.want {
 			t.Errorf("unwrapJSONP(%q) = %q, want %q", tt.input, got, tt.want)
 		}
+	}
+}
+
+func TestSearchSongSearchV2Payload(t *testing.T) {
+	raw := []byte(`{"data":{"total":1,"lists":[{"FileHash":"abc123","AlbumID":"100","FileName":"周杰伦 - 晴天","SongName":"晴天","SingerName":"周杰伦","AlbumName":"叶惠美","Duration":269,"PayType":0}]}}`)
+	var response searchResponse
+	if err := json.Unmarshal(raw, &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Data.Total != 1 || len(response.Data.Lists) != 1 {
+		t.Fatalf("unexpected search response: %#v", response)
+	}
+	got := toSong(response.Data.Lists[0])
+	if got.Track.ID != encodeID("abc123", "100") || got.Meta.Title != "晴天" || got.Meta.Artist != "周杰伦" {
+		t.Fatalf("unexpected mapped song: %#v", got)
 	}
 }

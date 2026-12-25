@@ -47,3 +47,19 @@ func TestSodaTrackIDFromURL(t *testing.T) {
 		if got != tt.want || ok != tt.ok { t.Errorf("SodaTrackIDFromURL(%q) = %q, %v; want %q, %v", tt.raw, got, ok, tt.want, tt.ok) }
 	}
 }
+
+func TestSodaShareURL(t *testing.T) {
+	for _, raw := range []string{
+		"https://music.douyin.com/qishui/share/track?track_id=123456",
+		"https://qishui.douyin.com/s/iX21ep91/",
+	} {
+		if !SodaShareURL(raw) { t.Errorf("SodaShareURL(%q) = false", raw) }
+	}
+	for _, raw := range []string{
+		"http://qishui.douyin.com/s/iX21ep91/",
+		"https://www.douyin.com/video/123",
+		"https://qishui.douyin.com/s/../../evil",
+	} {
+		if SodaShareURL(raw) { t.Errorf("SodaShareURL(%q) = true", raw) }
+	}
+}

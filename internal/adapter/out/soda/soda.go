@@ -42,7 +42,12 @@ type Client struct {
 
 func New(upstream *http.Client, observe func(source, op string, elapsed time.Duration, err error), logger *slog.Logger) *Client {
 	api := *upstream
-	api.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	api.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || !allowedShareRedirect(req.URL) {
+			return errors.New("汽水音乐分享链接跳转目标不在允许的域名范围内")
+		}
+		return nil
+	}
 	download := *upstream
 	download.Timeout = downloadTimeout
 	download.CheckRedirect = func(req *http.Request, _ []*http.Request) error {
@@ -164,6 +169,48 @@ func (c *Client) fetchTrack(ctx context.Context, id string) (pageData, error) {
 		streamDuration: stream,
 		vipOnly: vipOnly,
 	}, nil
+}
+
+func allowedShareRedirect(u *url.URL) bool {
+	if u == nil || u.Scheme != "https" || u.User != nil { return false }
+	host := strings.ToLower(u.Hostname())
+	return host == "douyin.com" || strings.HasSuffix(host, ".douyin.com")
+}
+
+// TrackIDFromLink 将汽水短分享链接跟随到官方歌曲落地页，只接受 douyin.com 域名内的 HTTPS 跳转。
+func (c *Client) TrackIDFromLink(ctx context.Context, raw string) (string, error) {
+	if !track.SodaShareURL(raw) {
+		return "", errors.New("不是受支持的汽水音乐分享链接")
+	}
+	if id, ok := track.SodaTrackIDFromURL(raw); ok { return id, nil }
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	if err != nil { return "", errors.New("汽水音乐分享链接无效") }
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Referer", "https://music.douyin.com/")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml")
+	start := time.Now()
+	resp, err := c.api.Do(req)
+	if err != nil {
+		c.report("share_link", start, err)
+		return "", fmt.Errorf("打开汽水音乐分享链接：%w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		err = fmt.Errorf("汽水音乐分享链接返回 HTTP %d", resp.StatusCode)
+		c.report("share_link", start, err)
+		return "", err
+	}
+	if resp.Request == nil || resp.Request.URL == nil {
+		return "", errors.New("汽水音乐分享链接没有跳转到歌曲页面")
+	}
+	id, ok := track.SodaTrackIDFromURL(resp.Request.URL.String())
+	if !ok {
+		return "", errors.New("汽水音乐分享链接未解析出歌曲 ID")
+	}
+	c.report("share_link", start, nil)
+	return id, nil
 }
 
 func (c *Client) report(op string, start time.Time, err error) {
