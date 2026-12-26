@@ -2184,7 +2184,9 @@
           "netease",
           "qq",
           "bilibili",
-          "link"
+          "link",
+          "kugou",
+          "soda"
         ],
         "type": "string"
       },
@@ -2514,7 +2516,7 @@
   },
   "info": {
     "title": "Alisten",
-    "version": "31cf9198eff06722"
+    "version": "353da383752b6767"
   },
   "openapi": "3.1.0",
   "paths": {

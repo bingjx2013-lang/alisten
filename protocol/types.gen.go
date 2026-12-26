@@ -4,7 +4,7 @@ package protocol
 
 import "encoding/json"
 
-const Version = "31cf9198eff06722"
+const Version = "353da383752b6767"
 
 type APIKey struct {
 	Key string `json:"key"`
@@ -903,6 +903,8 @@ const (
 	SourceQQ       Source = "qq"
 	SourceBilibili Source = "bilibili"
 	SourceLink     Source = "link"
+	SourceKugou    Source = "kugou"
+	SourceSoda     Source = "soda"
 )
 
 type SourceAccount struct {

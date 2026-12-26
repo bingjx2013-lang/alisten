@@ -9,5 +9,10 @@ export function playKey(nowPlaying: NowPlaying | null | undefined): string {
 }
 
 export function sourceName(track: Track): string | undefined {
-  return track.source === 'bilibili' ? '哔哩哔哩' : undefined
+  switch (track.source) {
+    case 'bilibili': return '哔哩哔哩'
+    case 'kugou': return '酷狗音乐'
+    case 'soda': return '汽水音乐'
+    default: return undefined
+  }
 }

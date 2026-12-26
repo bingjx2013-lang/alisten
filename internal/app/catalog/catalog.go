@@ -49,12 +49,19 @@ type Service struct {
 	rooms    port.RoomDirectory
 	quota    port.Quota
 	logger   *slog.Logger
+	additional map[track.Source]port.Source
 	// 推荐列表吞掉上游的错误，只能记日志。上游不可用时每个房间每次获取推荐列表都会出错，所以日志要节流。
 	recommendWarned logthrottle.Warning
 }
 
 func New(netease port.NetEaseSource, qq port.PlaylistSource, bilibili port.BilibiliSource, links port.BilibiliLinks, tracks port.Tracks, history port.PlayHistory, rooms port.RoomDirectory, quota port.Quota, logger *slog.Logger) *Service {
-	return &Service{netease: netease, qq: qq, bilibili: bilibili, links: links, tracks: tracks, history: history, rooms: rooms, quota: quota, logger: logger}
+	return &Service{netease: netease, qq: qq, bilibili: bilibili, links: links, tracks: tracks, history: history, rooms: rooms, quota: quota, logger: logger, additional: make(map[track.Source]port.Source)}
+}
+
+// RegisterSource 在启动阶段注册不需要登录凭据的附加来源。
+func (s *Service) RegisterSource(source track.Source, src port.Source) {
+	if s.additional == nil { s.additional = make(map[track.Source]port.Source) }
+	s.additional[source] = src
 }
 
 func (s *Service) SearchTracks(ctx context.Context, roomID string, source track.Source, keyword string, page, size int64) (songs []port.Song, total int64, err error) {
@@ -155,8 +162,28 @@ func (s *Service) TrackMeta(ctx context.Context, t track.Track) (track.Meta, err
 	return m, nil
 }
 
-// B 站的链接转成来源为 bilibili 的曲目，其他链接仍是链接曲目。链接曲目准备完成后才有元数据，在此之前以链接本身作为标题。
+// B 站和汽水音乐分享链接转成对应平台的曲目，其他链接仍是链接曲目。
 func (s *Service) ResolveLink(ctx context.Context, link string) (track.Track, track.Meta, error) {
+	if id, ok := track.SodaTrackIDFromURL(link); ok {
+		t := track.Track{Source: track.Soda, ID: id}
+		m, err := s.TrackMeta(ctx, t)
+		return t, m, err
+	}
+	if track.SodaShareURL(link) {
+		resolver, ok := s.additional[track.Soda].(interface {
+			TrackIDFromLink(context.Context, string) (string, error)
+		})
+		if !ok {
+			return track.Track{}, track.Meta{}, errors.New("汽水音乐分享链接解析器不可用")
+		}
+		id, err := resolver.TrackIDFromLink(ctx, link)
+		if err != nil {
+			return track.Track{}, track.Meta{}, upstream(track.Soda, "识别分享链接", err)
+		}
+		t := track.Track{Source: track.Soda, ID: id}
+		m, err := s.TrackMeta(ctx, t)
+		return t, m, err
+	}
 	id, ok, err := s.links.Recognize(ctx, link)
 	var rejected *port.RejectedError
 	switch {
@@ -299,6 +326,7 @@ func (s *Service) metaSource(source track.Source) (func(context.Context, string)
 	case track.Bilibili:
 		return s.bilibili.TrackMeta, nil
 	}
+	if src := s.additional[source]; src != nil { return src.TrackMeta, nil }
 	return nil, unsupported(source, "点歌前查询元数据")
 }
 
@@ -309,6 +337,7 @@ func (s *Service) playlistSource(source track.Source) (port.PlaylistSource, erro
 	case track.QQ:
 		return s.qq, nil
 	}
+	if src, ok := s.additional[source].(port.PlaylistSource); ok { return src, nil }
 	return nil, unsupported(source, "歌单内的歌曲")
 }
 
@@ -319,6 +348,7 @@ func (s *Service) searchable(source track.Source) (port.Source, error) {
 	case track.QQ:
 		return s.qq, nil
 	}
+	if src := s.additional[source]; src != nil { return src, nil }
 	return nil, unsupported(source, "搜索")
 }
 

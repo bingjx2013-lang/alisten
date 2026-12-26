@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { linkOf, pickableLink } from './link'
+import { isSodaMusicLink, linkOf, pickableLink } from './link'
 
 describe('linkOf', () => {
   it.each([
@@ -47,5 +47,25 @@ describe('pickableLink', () => {
   it('不是链接时都不能点', () => {
     expect(pickableLink('晴天', 'persistent')).toBeNull()
     expect(pickableLink('晴天', 'ephemeral')).toBeNull()
+  })
+})
+
+describe('汽水音乐分享链接', () => {
+  it('允许临时房间点汽水音乐分享页', () => {
+    const link = 'https://music.douyin.com/qishui/share/track?track_id=123456'
+    expect(pickableLink(link, 'ephemeral')).toBe(link)
+  })
+
+  it('允许临时房间点汽水音乐短链接', () => {
+    const link = 'https://qishui.douyin.com/s/iX21ep91/'
+    expect(pickableLink(link, 'ephemeral')).toBe(link)
+  })
+
+  it('不把普通抖音视频链接识别成汽水歌曲', () => {
+    expect(isSodaMusicLink('https://www.douyin.com/video/123456')).toBe(false)
+  })
+
+  it('只接受数字曲目 ID', () => {
+    expect(isSodaMusicLink('https://music.douyin.com/qishui/share/track?track_id=abc')).toBe(false)
   })
 })

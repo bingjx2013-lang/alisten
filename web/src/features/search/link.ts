@@ -6,12 +6,22 @@ export function linkOf(input: string): string | null {
   return isLink(link) ? link : null
 }
 
-// 临时房间只能点 B 站的链接，因为服务端把 B 站链接识别成来源为 bilibili 的歌，其他链接则是只能在常驻房间点的链接曲目。kind 为 undefined 时不在房间里。
+// 临时房间只允许点可识别为平台曲目的链接；普通网页链接仍只允许常驻房间。
 export function pickableLink(input: string, kind: RoomKind | undefined): string | null {
   const link = linkOf(input)
   if (link === null || kind === undefined)
     return null
-  return kind === 'persistent' || isBilibiliLink(link) ? link : null
+  return kind === 'persistent' || isBilibiliLink(link) || isSodaMusicLink(link) ? link : null
+}
+
+export function isSodaMusicLink(link: string): boolean {
+  const url = new URL(link)
+  const host = url.hostname.toLowerCase()
+  const trackId = url.searchParams.get('track_id')
+  const canonical = host === 'music.douyin.com' && url.pathname === '/qishui/share/track'
+    && trackId !== null && /^\d+$/.test(trackId)
+  const short = host === 'qishui.douyin.com' && /^\/s\/[\w-]+\/?$/.test(url.pathname)
+  return canonical || short
 }
 
 export function isBilibiliLink(link: string): boolean {

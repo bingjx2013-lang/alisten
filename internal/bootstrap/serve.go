@@ -21,6 +21,8 @@ import (
 
 	"github.com/dihemoe/alisten/internal/adapter/in/ops"
 	"github.com/dihemoe/alisten/internal/adapter/out/bilibili"
+	"github.com/dihemoe/alisten/internal/adapter/out/kugou"
+	"github.com/dihemoe/alisten/internal/adapter/out/soda"
 	"github.com/dihemoe/alisten/internal/adapter/out/netease"
 	"github.com/dihemoe/alisten/internal/adapter/out/postgres"
 	"github.com/dihemoe/alisten/internal/adapter/out/qq"
@@ -79,12 +81,16 @@ func runServe(base *slog.Logger) (err error) {
 	qqSource := qq.New(upstream, store.QQCookie, store.SetQQCookie, store.SwapQQCookie, observed.sourceRequested, sourceLogger)
 	// serve 不下载文件，下载由 worker 在自己的工作目录中进行。
 	bilibiliSource := bilibili.New(upstream, "", store.BilibiliCookie, store.SetBilibiliCookie, observed.sourceRequested, sourceLogger)
+	kugouSource := kugou.New(upstream, observed.sourceRequested, sourceLogger)
+	sodaSource := soda.New(upstream, observed.sourceRequested, sourceLogger)
 	src := sources{
 		netease:       neteaseSource,
 		qq:            qqSource,
 		bilibili:      bilibiliSource,
+		kugou:         kugouSource,
+		soda:          sodaSource,
 		bilibiliLinks: bilibiliSource,
-		playback:      map[track.Source]port.PlayURLs{track.NetEase: neteaseSource, track.QQ: qqSource},
+		playback:      map[track.Source]port.PlayURLs{track.NetEase: neteaseSource, track.QQ: qqSource, track.Kugou: kugouSource, track.Soda: sodaSource},
 		neteaseLogin:  neteaseSource,
 		qqLogin:       qqSource,
 		qqRefresh:     qqSource.RefreshLogin,

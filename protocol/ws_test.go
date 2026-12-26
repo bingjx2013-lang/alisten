@@ -49,7 +49,7 @@ func TestRequestValidation(t *testing.T) {
 	}{
 		{"点歌：链接超过 2048 字节", "queue.add", `{"track":{"source":"link","id":"` + longLink + `a"}}`, "data.track.id：不能超过 2048 字节"},
 		{"点歌：链接不是 http", "queue.add", `{"track":{"source":"link","id":"ftp://example.com/a"}}`, "data.track.id：应为 http 或 https 的链接"},
-		{"点歌：未知来源", "queue.add", `{"track":{"source":"apple","id":"1"}}`, "data.track.source：取值应为 netease、qq、bilibili、link 之一"},
+		{"点歌：未知来源", "queue.add", `{"track":{"source":"apple","id":"1"}}`, "data.track.source：取值应为 netease、qq、bilibili、link、kugou、soda 之一"},
 		{"点歌：关键词 500 个字符", "queue.add", `{"source":"qq","keyword":"` + strings.Repeat("歌", 500) + `"}`, ""},
 		{"点歌：关键词超过 500 个字符", "queue.add", `{"source":"qq","keyword":"` + strings.Repeat("歌", 501) + `"}`, "data.keyword：长度不能超过 500 个字符"},
 		{"点歌：关键词含 NUL", "queue.add", `{"source":"qq","keyword":"晴\u0000天"}`, "data.keyword：不能包含 U+0000"},

@@ -52,6 +52,11 @@ describe('formatPlayed', () => {
 })
 
 describe('mediaOrigin', () => {
+  it('显示新增音乐平台名称', () => {
+    expect(mediaOrigin(media({ source: 'kugou' }))).toBe('酷狗音乐')
+    expect(mediaOrigin(media({ source: 'soda' }))).toBe('汽水音乐')
+  })
+
   it('解析不了的链接原样显示', () => {
     expect(mediaOrigin(media({ source: 'link', link: 'not a url' }))).toBe('not a url')
   })
