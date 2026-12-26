@@ -37,6 +37,7 @@ class AlistenRoomSocket(
     @Volatile private var ready = false
     private var attempts = 0
     private var requestID = 0
+    private var reconnectRunnable: Runnable? = null
 
     fun connect() {
         if (closed || socket != null) return
@@ -48,7 +49,8 @@ class AlistenRoomSocket(
     fun close() {
         closed = true
         ready = false
-        main.removeCallbacksAndMessages(this)
+        reconnectRunnable?.let(main::removeCallbacks)
+        reconnectRunnable = null
         socket?.close(1000, "leaving room")
         socket = null
         client.dispatcher.cancelAll()
@@ -236,7 +238,12 @@ class AlistenRoomSocket(
         if (closed) return
         attempts += 1
         val delayMs = minOf(30_000L, 1_000L shl minOf(attempts - 1, 5))
-        main.postAtTime({ connect() }, this, android.os.SystemClock.uptimeMillis() + delayMs)
+        reconnectRunnable?.let(main::removeCallbacks)
+        reconnectRunnable = Runnable {
+            reconnectRunnable = null
+            connect()
+        }
+        main.postDelayed(reconnectRunnable!!, delayMs)
     }
 
     private fun postError(message: String) {

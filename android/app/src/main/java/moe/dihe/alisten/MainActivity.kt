@@ -131,7 +131,7 @@ private fun AlistenApp(
                 OutlinedTextField(server, { server = it }, label = { Text("服务器 HTTPS 地址") }, placeholder = { Text("https://your-alisten-domain") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(username, { username = it }, label = { Text("用户名") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(password, { password = it }, label = { Text(if (registerMode) "设置密码（8–128 位）" else "密码（可留空使用游客）") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Button(enabled = !busy, onClick = {
+                Button(enabled = !busy && (!registerMode || (username.isNotBlank() && password.length in 8..128)), onClick = {
                     busy = true; error = ""
                     val serverValue = server
                     val userValue = username

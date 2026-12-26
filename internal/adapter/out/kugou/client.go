@@ -67,13 +67,13 @@ func cached[T any](c *Client, key string, fetch func() (T, error)) (T, error) {
 	if ok {
 		return value.(T), nil
 	}
-	value, err := fetch()
+	fetched, err := fetch()
 	if err == nil {
 		c.cacheMu.Lock()
-		c.cache.Add(key, value)
+		c.cache.Add(key, fetched)
 		c.cacheMu.Unlock()
 	}
-	return value, err
+	return fetched, err
 }
 
 func (c *Client) get(ctx context.Context, op, endpoint string, query url.Values, out any) error {
