@@ -119,6 +119,12 @@ serve 和 worker 使用 `Recreate` 策略更新，暂不支持滚动发布。
 
 本项目采用 [MIT](LICENSE) 许可证。
 
+## Windows 桌面版（一键安装）
+
+Windows 10/11 x64 桌面客户端可通过 GitHub Actions 自动构建为单文件安装程序。打开仓库的 [Windows Desktop Installer 工作流](https://github.com/bingjx2013-lang/alisten/actions/workflows/desktop-windows.yml)，选择最新一次成功运行，在 Artifacts 下载 `alisten-windows-x64-installer` 并解压，双击 `Alisten-Setup-0.1.0-Windows-x64.exe` 即可安装。安装程序会创建桌面和开始菜单快捷方式。
+
+首次启动时输入已部署的 Alisten 服务地址（建议 HTTPS），保存后即可进入桌面客户端；之后可使用 `Ctrl + ,` 修改服务器地址。桌面客户端本身不捆绑数据库或服务端，必须先有可访问的 Alisten 服务。当前安装包为 Windows x64，尚未进行代码签名，Windows 可能显示“未知发布者”提示。
+
 ## Android 客户端（开发中）
 
 Android 原生客户端位于 `android/`，使用 Kotlin、Jetpack Compose 和 Media3。当前首期功能包含 HTTPS 服务地址配置、游客登录、账号注册/登录、房间列表、创建临时房间、加入房间、酷狗歌曲/歌单搜索、歌单曲目浏览与点歌、房间聊天。房间快照、播放和队列事件经 WebSocket 实时同步，断线自动重连。成员令牌和设备登录凭证使用 AndroidX 加密偏好存储；Media3 MediaSessionService 支持后台播放及系统锁屏/通知栏媒体控制。Android Debug APK 由 GitHub Actions 的 Android 工作流构建并作为 Artifact 提供；该客户端目前仍在开发阶段，尚不替代 Web 管理后台。
