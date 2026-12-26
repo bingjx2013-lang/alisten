@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
@@ -93,6 +94,10 @@ private fun AlistenApp(
     var password by remember { mutableStateOf("") }
     var registerMode by remember { mutableStateOf(false) }
     var keyword by remember { mutableStateOf("") }
+    var searchPlaylists by remember { mutableStateOf(false) }
+    var playlists by remember { mutableStateOf(emptyList<PlaylistItem>()) }
+    var selectedPlaylist by remember { mutableStateOf<PlaylistItem?>(null) }
+    var chatDraft by remember { mutableStateOf("") }
     var newRoomName by remember { mutableStateOf("") }
     var rooms by remember { mutableStateOf(emptyList<RoomItem>()) }
     var songs by remember { mutableStateOf(emptyList<SongItem>()) }
@@ -201,17 +206,45 @@ private fun AlistenApp(
                 }, modifier = Modifier.fillMaxWidth()) { Text("创建临时房间") }
             } else {
                 Text(roomName.ifBlank { "房间" }, style = MaterialTheme.typography.titleLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(keyword, { keyword = it }, label = { Text("搜索酷狗歌曲") }, modifier = Modifier.weight(1f), singleLine = true)
-                    Button(enabled = !busy && keyword.isNotBlank(), onClick = {
-                        val client = api ?: return@Button
-                        busy = true
-                        scope.launch {
-                            try { songs = withContext(Dispatchers.IO) { client.searchKugou(ticket, keyword) } }
-                            catch (e: Exception) { error = e.message ?: "搜索失败" }
-                            finally { busy = false }
-                        }
-                    }) { Text("搜索") }
+                if (selectedPlaylist == null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            searchPlaylists = false
+                            playlists = emptyList()
+                            songs = emptyList()
+                        }) { Text(if (!searchPlaylists) "歌曲 ✓" else "歌曲") }
+                        TextButton(onClick = {
+                            searchPlaylists = true
+                            songs = emptyList()
+                            playlists = emptyList()
+                        }) { Text(if (searchPlaylists) "歌单 ✓" else "歌单") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            keyword, { keyword = it },
+                            label = { Text(if (searchPlaylists) "搜索酷狗歌单" else "搜索酷狗歌曲") },
+                            modifier = Modifier.weight(1f), singleLine = true
+                        )
+                        Button(enabled = !busy && keyword.isNotBlank(), onClick = {
+                            val client = api ?: return@Button
+                            busy = true
+                            scope.launch {
+                                try {
+                                    if (searchPlaylists) {
+                                        playlists = withContext(Dispatchers.IO) { client.searchKugouPlaylists(ticket, keyword) }
+                                    } else {
+                                        songs = withContext(Dispatchers.IO) { client.searchKugou(ticket, keyword) }
+                                    }
+                                } catch (e: Exception) { error = e.message ?: "搜索失败" }
+                                finally { busy = false }
+                            }
+                        }) { Text("搜索") }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { selectedPlaylist = null; songs = emptyList() }) { Text("返回歌单") }
+                        Text(selectedPlaylist?.name.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                    }
                 }
                 state?.nowPlaying?.let { song ->
                     Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) {
@@ -222,28 +255,90 @@ private fun AlistenApp(
                     } }
                 }
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(songs) { song ->
-                        Card(shape = RoundedCornerShape(14.dp)) { Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text(song.title, fontWeight = FontWeight.SemiBold)
-                                Text("${song.artist} · ${song.album}", style = MaterialTheme.typography.bodySmall)
-                            }
-                            TextButton(onClick = {
-                                val client = api ?: return@TextButton
+                    if (searchPlaylists && selectedPlaylist == null) {
+                        items(playlists) { playlist ->
+                            Card(shape = RoundedCornerShape(14.dp), onClick = {
+                                val client = api ?: return@Card
+                                busy = true
                                 scope.launch {
-                                    try { withContext(Dispatchers.IO) { client.enqueue(ticket, song) }; state = withContext(Dispatchers.IO) { client.roomState(ticket) } }
-                                    catch (e: Exception) { error = e.message ?: "点歌失败" }
+                                    try {
+                                        songs = withContext(Dispatchers.IO) { client.kugouPlaylistTracks(ticket, playlist.id) }
+                                        selectedPlaylist = playlist
+                                    } catch (e: Exception) { error = e.message ?: "读取歌单失败" }
+                                    finally { busy = false }
                                 }
-                            }) { Text("点歌") }
-                        } }
+                            }) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                    Text(playlist.name, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "${playlist.creator} · ${playlist.trackCount} 首 · 播放 ${playlist.playCount}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    if (playlist.description.isNotBlank()) {
+                                        Text(playlist.description, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(songs) { song ->
+                            Card(shape = RoundedCornerShape(14.dp)) {
+                                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(song.title, fontWeight = FontWeight.SemiBold)
+                                        Text("${song.artist} · ${song.album}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    TextButton(onClick = {
+                                        val client = api ?: return@TextButton
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) { client.enqueue(ticket, song) }
+                                                state = withContext(Dispatchers.IO) { client.roomState(ticket) }
+                                            } catch (e: Exception) { error = e.message ?: "点歌失败" }
+                                        }
+                                    }) { Text("点歌") }
+                                }
+                            }
+                        }
                     }
-                    state?.waiting?.forEach { queueEntry -> item(queueEntry.id) { Text("排队：${queueEntry.title} · ${queueEntry.artist}") } }
+                    item { Text("等待队列", style = MaterialTheme.typography.titleSmall) }
+                    state?.waiting?.forEach { queueEntry ->
+                        item(queueEntry.id) { Text("排队：${queueEntry.title} · ${queueEntry.artist}") }
+                    }
+                    item { Text("房间聊天", style = MaterialTheme.typography.titleSmall) }
+                    items(state?.messages.orEmpty()) { message ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                            Text(message.sender, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                            Text(message.content, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        chatDraft, { chatDraft = it },
+                        label = { Text("发送消息") },
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        singleLine = false
+                    )
+                    Button(enabled = !busy && chatDraft.isNotBlank(), onClick = {
+                        val client = api ?: return@Button
+                        val content = chatDraft.trim()
+                        busy = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { client.sendChat(ticket, content) }
+                                chatDraft = ""
+                            } catch (e: Exception) { error = e.message ?: "发送消息失败" }
+                            finally { busy = false }
+                        }
+                    }) { Text("发送") }
                 }
                 OutlinedButton(onClick = {
                     val client = api ?: return@OutlinedButton
                     scope.launch { try { state = withContext(Dispatchers.IO) { client.roomState(ticket) } } catch (e: Exception) { error = e.message ?: "刷新失败" } }
                 }, modifier = Modifier.fillMaxWidth()) { Text("刷新房间") }
-                TextButton(onClick = { ticket = ""; roomId = ""; songs = emptyList(); state = null }) { Text("离开房间") }
+                TextButton(onClick = { ticket = ""; roomId = ""; songs = emptyList(); playlists = emptyList(); selectedPlaylist = null; state = null }) { Text("离开房间") }
             }
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         }

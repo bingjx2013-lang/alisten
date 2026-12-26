@@ -16,7 +16,8 @@ func TestParseRouterData(t *testing.T) {
 	if stringValue(option["url"]) == "" || parseDuration(option["duration"]) != 3*time.Minute {
 		t.Fatalf("unexpected audio option: %#v", option)
 	}
-	if got := makeLRC(objectAt(objectAt(option, "lyrics"), "sentences")); got != "[00:01.250]你好\n" {
+	lyrics := objectAt(option, "lyrics")
+	if got := makeLRC(lyrics["sentences"]); got != "[00:01.250]你好\n" {
 		t.Fatalf("LRC = %q", got)
 	}
 }

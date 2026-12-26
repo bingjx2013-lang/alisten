@@ -13,7 +13,15 @@ import java.util.concurrent.TimeUnit
 data class RoomItem(val id: String, val name: String, val description: String, val online: Int, val capacity: Int)
 data class SongItem(val source: String, val id: String, val title: String, val artist: String, val album: String, val cover: String, val durationMs: Long)
 data class QueueItem(val id: String, val title: String, val artist: String, val source: String)
-data class RoomState(val title: String, val nowPlaying: SongItem?, val mediaUrl: String?, val waiting: List<QueueItem>)
+data class PlaylistItem(val source: String, val id: String, val name: String, val cover: String, val creator: String, val description: String, val trackCount: Int, val playCount: Int)
+data class ChatMessage(val sender: String, val content: String, val sentAtMs: Long)
+data class RoomState(
+    val title: String,
+    val nowPlaying: SongItem?,
+    val mediaUrl: String?,
+    val waiting: List<QueueItem>,
+    val messages: List<ChatMessage> = emptyList()
+)
 
 class AlistenApi(base: String) {
     private val baseUrl = base.trim().trimEnd('/')
@@ -97,6 +105,60 @@ class AlistenApi(base: String) {
             }
         }
     }
+    fun searchKugouPlaylists(ticket: String, keyword: String): List<PlaylistItem> {
+        val url = (baseUrl + "/api/room/search/playlists").toHttpUrl().newBuilder()
+            .addQueryParameter("source", "kugou")
+            .addQueryParameter("keyword", keyword)
+            .addQueryParameter("page", "1")
+            .addQueryParameter("pageSize", "20")
+            .build()
+        val request = Request.Builder().url(url).header("Authorization", "Bearer $ticket").get().build()
+        client.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException(errorMessage(text, response.code))
+            val items = JSONObject(text).optJSONArray("items") ?: JSONArray()
+            return (0 until items.length()).mapNotNull { i ->
+                val item = items.optJSONObject(i) ?: return@mapNotNull null
+                PlaylistItem(
+                    item.optString("source", "kugou"), item.optString("id"), item.optString("name"),
+                    item.optString("coverUrl"), item.optString("creator"), item.optString("description"),
+                    item.optInt("trackCount"), item.optInt("playCount")
+                )
+            }
+        }
+    }
+
+    fun kugouPlaylistTracks(ticket: String, playlistId: String): List<SongItem> {
+        val url = (baseUrl + "/api/room/playlists").toHttpUrl().newBuilder()
+            .addPathSegment("kugou")
+            .addPathSegment(playlistId)
+            .addPathSegment("tracks")
+            .build()
+        val request = Request.Builder().url(url).header("Authorization", "Bearer $ticket").get().build()
+        client.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException(errorMessage(text, response.code))
+            val items = JSONObject(text).optJSONArray("items") ?: JSONArray()
+            return (0 until items.length()).mapNotNull { i -> parseSongSummary(items.optJSONObject(i)) }
+        }
+    }
+
+    private fun parseSongSummary(item: JSONObject?): SongItem? {
+        if (item == null) return null
+        val track = item.optJSONObject("track") ?: return null
+        val meta = item.optJSONObject("meta") ?: return null
+        return SongItem(
+            track.optString("source"), track.optString("id"), meta.optString("title"),
+            meta.optString("artist"), meta.optString("album"), meta.optString("coverUrl"),
+            meta.optLong("durationMs")
+        )
+    }
+
+    fun sendChat(ticket: String, content: String) {
+        val body = JSONObject().put("content", content.trim())
+        call("/api/room/messages", "POST", body, ticket)
+    }
+
     fun enqueue(ticket: String, song: SongItem) {
         val body = JSONObject().put("track", JSONObject().put("source", song.source).put("id", song.id))
         call("/api/room/queue", "POST", body, ticket)

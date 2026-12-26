@@ -137,11 +137,28 @@ class AlistenRoomSocket(
                 postPartialState(snapshotPart, updatePlayback = true)
             }
             "queue.updated" -> postPartialState(data, updatePlayback = false)
+            "chat.message" -> appendChat(data)
             "room.updated" -> {
                 // 房间标题在下次快照中也会得到校正；当前界面先即时更新。
                 postTitle(data.optString("name"))
             }
             "error" -> postError(data.optString("message", "房间服务返回错误"))
+        }
+    }
+
+    private fun appendChat(data: JSONObject) {
+        val member = data.optJSONObject("member")
+        val message = ChatMessage(
+            sender = member?.optString("name").orEmpty().ifBlank { "成员" },
+            content = data.optString("content"),
+            sentAtMs = data.optLong("sentAtMs")
+        )
+        if (message.content.isBlank()) return
+        main.post {
+            val current = latestState ?: return@post
+            val updated = current.copy(messages = (current.messages + message).takeLast(100))
+            latestState = updated
+            onState(updated)
         }
     }
 
@@ -208,7 +225,8 @@ class AlistenRoomSocket(
             title = room?.optString("name").orEmpty(),
             nowPlaying = now,
             mediaUrl = resolveMediaURL(nowPlaying?.optString("mediaUrl")),
-            waiting = parseWaiting(snapshot.optJSONArray("waiting"))
+            waiting = parseWaiting(snapshot.optJSONArray("waiting")),
+            messages = latestState?.messages.orEmpty()
         )
         latestState = state
         return state
